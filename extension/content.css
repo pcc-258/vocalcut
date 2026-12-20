@@ -57,3 +57,94 @@
 }
 
 #dvocal-helper-toast.dv-show { opacity: 1; transform: translateY(0); }
+
+#dvocal-inline-panel {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 2147483647;
+  width: 246px;
+  padding: 12px 13px;
+  border-radius: 15px;
+  color: #f2f4fa;
+  background: rgba(13, 15, 24, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.5);
+  font: 12.5px/1.5 "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+  backdrop-filter: blur(10px);
+}
+
+#dvocal-inline-panel [hidden] { display: none !important; }
+
+#dvocal-inline-panel .dv-inline-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 20px;
+}
+
+#dvocal-inline-panel .dv-inline-text { flex: 1; min-width: 0; font-weight: 600; }
+#dvocal-inline-panel .dv-inline-pct {
+  flex: 0 0 auto;
+  color: #67e8f9;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+#dvocal-inline-panel .dv-spin {
+  width: 13px; height: 13px; flex: 0 0 auto;
+  border-radius: 50%;
+  border: 2px solid rgba(34, 211, 238, 0.25);
+  border-top-color: #22d3ee;
+  animation: dv-spin 0.8s linear infinite;
+}
+
+@keyframes dv-spin { to { transform: rotate(360deg); } }
+
+#dvocal-inline-panel .dv-inline-bar {
+  height: 5px;
+  margin-top: 9px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.09);
+}
+
+#dvocal-inline-panel .dv-inline-bar i {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #22d3ee, #ff4d6d);
+  transition: width 0.3s ease;
+}
+
+#dvocal-inline-panel .dv-inline-modes {
+  display: flex;
+  gap: 5px;
+  margin-top: 10px;
+}
+
+#dvocal-inline-panel .dv-inline-modes button {
+  appearance: none;
+  flex: 1;
+  padding: 7px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 8px;
+  color: #dfe3ee;
+  background: rgba(255, 255, 255, 0.055);
+  font: 600 11.5px/1.2 "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+#dvocal-inline-panel .dv-inline-modes button:hover { background: rgba(255, 255, 255, 0.12); }
+#dvocal-inline-panel .dv-inline-modes button.dv-active {
+  color: #052a30;
+  border-color: transparent;
+  background: linear-gradient(135deg, #22d3ee, #7de8f5);
+}
+#dvocal-inline-panel .dv-inline-modes .dv-inline-close {
+  flex: 0 0 30px;
+  padding: 7px 0;
+  color: #aeb4c4;
+}

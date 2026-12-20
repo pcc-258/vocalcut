@@ -1,13 +1,92 @@
 (() => {
   "use strict";
 
+  const HELPER = "http://127.0.0.1:18765/";
   const BTN_ID = "dvocal-helper-btn";
   const TOAST_ID = "dvocal-helper-toast";
+  const PANEL_ID = "dvocal-inline-panel";
 
-  function hasVideoId(text) {
-    return /(?<!\d)\d{19}(?!\d)/.test(String(text || ""));
+  const state = {
+    phase: "idle", // idle | processing | vocals | original
+    mode: "vocals",
+    jobId: null,
+    expectedId: "",
+    target: "",
+    job: null,
+    audio: null,
+    video: null,
+    savedMuted: false,
+    handlers: [],
+    pollTimer: null,
+    syncTimer: null,
+    idTimer: null,
+    blocked: false,
+  };
+
+  // ---------- generic helpers ----------
+  function sendRuntime(msg) {
+    return new Promise((resolve) => {
+      try {
+        chrome.runtime.sendMessage(msg, (resp) => {
+          if (chrome.runtime.lastError) resolve(null);
+          else resolve(resp);
+        });
+      } catch (_) {
+        resolve(null);
+      }
+    });
   }
 
+  function extractVideoId(text) {
+    const m = String(text || "").match(/(?<!\d)(\d{19})(?!\d)/);
+    return m ? m[1] : "";
+  }
+
+  function isVisible(el) {
+    if (!el || !el.isConnected) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0
+      && r.left < innerWidth && r.top < innerHeight;
+  }
+
+  // Douyin's recommendation / following feeds expose the active slide with
+  // [data-e2e="feed-active-video"] and its aweme id in data-e2e-vid.
+  function activeFeedElement() {
+    const els = [...document.querySelectorAll('[data-e2e="feed-active-video"]')].filter(isVisible);
+    if (!els.length) return null;
+    return els.find((el) => el.closest('[data-e2e="modal-video-container"]')) || els[0];
+  }
+
+  function activeFeedId() {
+    const el = activeFeedElement();
+    if (!el) return "";
+    const id = el.getAttribute("data-e2e-vid") || "";
+    return /^\d{19}$/.test(id) ? id : "";
+  }
+
+  function currentVideoId() {
+    return activeFeedId() || extractVideoId(location.href) || "";
+  }
+
+  function getTarget() {
+    const id = currentVideoId();
+    return id ? "https://www.douyin.com/video/" + id : "";
+  }
+
+  function findActiveVideo() {
+    let best = null;
+    let bestScore = -1;
+    for (const v of document.querySelectorAll("video")) {
+      if (!isVisible(v)) continue;
+      const r = v.getBoundingClientRect();
+      const score = r.width * r.height
+        + (v.paused ? 0 : 1e9) + (v.readyState >= 2 ? 1e8 : 0);
+      if (score > bestScore) { bestScore = score; best = v; }
+    }
+    return best;
+  }
+
+  // ---------- page-level UI ----------
   function showToast(message, ms = 5200) {
     let el = document.getElementById(TOAST_ID);
     if (!el) {
@@ -21,43 +100,373 @@
     el._dvTimer = setTimeout(() => el.classList.remove("dv-show"), ms);
   }
 
-  // Only use a real video ID from the address. If there is none (e.g. the
-  // recommendation feed), the helper page accepts a pasted share link instead.
-  function getTarget() {
-    return hasVideoId(location.href) ? location.href : "";
+  function hideToast() {
+    const el = document.getElementById(TOAST_ID);
+    if (el) el.classList.remove("dv-show");
   }
 
+  function ensurePanel() {
+    let panel = document.getElementById(PANEL_ID);
+    if (panel) return panel;
+    panel = document.createElement("div");
+    panel.id = PANEL_ID;
+    panel.className = "dv-inline-panel";
+    panel.innerHTML = [
+      '<div class="dv-inline-head">',
+      '  <span class="dv-spin" aria-hidden="true"></span>',
+      '  <span class="dv-inline-text">正在准备…</span>',
+      '  <span class="dv-inline-pct"></span>',
+      '</div>',
+      '<div class="dv-inline-bar"><i></i></div>',
+      '<div class="dv-inline-modes" hidden>',
+      '  <button type="button" data-dv-mode="vocals">纯人声版</button>',
+      '  <button type="button" data-dv-mode="original">原声版</button>',
+      '  <button type="button" class="dv-inline-close" data-dv-action="close" title="退出并恢复原声">✕</button>',
+      '</div>'
+    ].join("");
+    panel.querySelectorAll("[data-dv-mode]").forEach((b) => {
+      b.addEventListener("click", () => {
+        setInlineMode(b.getAttribute("data-dv-mode"));
+      });
+    });
+    const closeBtn = panel.querySelector('[data-dv-action="close"]');
+    if (closeBtn) closeBtn.addEventListener("click", () => {
+      endInline();
+      showToast("已退出内嵌人声模式，恢复抖音原声。", 3600);
+    });
+    document.documentElement.appendChild(panel);
+    return panel;
+  }
+
+  function setProcessingPanel(msg, pct) {
+    const panel = ensurePanel();
+    panel.hidden = false;
+    panel.classList.remove("dv-active");
+    panel.querySelector(".dv-inline-text").textContent = msg || "处理中…";
+    const p = Math.max(0, Math.min(100, Number(pct) || 0));
+    panel.querySelector(".dv-inline-pct").textContent = p + "%";
+    panel.querySelector(".dv-inline-bar i").style.width = p + "%";
+    const modes = panel.querySelector(".dv-inline-modes");
+    if (modes) modes.hidden = true;
+    const bar = panel.querySelector(".dv-inline-bar");
+    if (bar) bar.hidden = false;
+    const spin = panel.querySelector(".dv-spin");
+    if (spin) spin.hidden = false;
+    hideToast();
+  }
+
+  function updateActivePanel() {
+    const panel = document.getElementById(PANEL_ID);
+    if (!panel) return;
+    panel.hidden = false;
+    panel.classList.add("dv-active");
+    panel.querySelector(".dv-inline-text").textContent =
+      state.mode === "vocals" ? "内嵌人声模式 · 纯人声版" : "内嵌人声模式 · 原声版";
+    panel.querySelector(".dv-inline-pct").textContent = "";
+    const bar = panel.querySelector(".dv-inline-bar");
+    if (bar) bar.hidden = true;
+    const spin = panel.querySelector(".dv-spin");
+    if (spin) spin.hidden = true;
+    const modes = panel.querySelector(".dv-inline-modes");
+    if (modes) modes.hidden = false;
+    panel.querySelectorAll("[data-dv-mode]").forEach((b) => {
+      const active = b.getAttribute("data-dv-mode") === state.mode;
+      b.classList.toggle("dv-active", active);
+      b.setAttribute("aria-pressed", String(active));
+    });
+  }
+
+  function hidePanel() {
+    const panel = document.getElementById(PANEL_ID);
+    if (panel) panel.hidden = true;
+  }
+
+  function clearInlineTimers() {
+    clearTimeout(state.pollTimer);
+    clearInterval(state.syncTimer);
+    clearInterval(state.idTimer);
+    state.pollTimer = null;
+    state.syncTimer = null;
+    state.idTimer = null;
+  }
+
+  // ---------- audio sync (keep Douyin's own video/controller) ----------
+  function unbindVideo() {
+    if (state.video) {
+      for (const [type, fn] of state.handlers) {
+        try { state.video.removeEventListener(type, fn); } catch (_) { /* ignore */ }
+      }
+      if (state.savedMuted !== null) {
+        try { state.video.muted = state.savedMuted; } catch (_) { /* ignore */ }
+      }
+    }
+    state.handlers = [];
+    state.video = null;
+  }
+
+  function onAudioRejected() {
+    if (state.blocked) return;
+    state.blocked = true;
+    showToast("浏览器阻止了自动播放：点一下抖音播放器的播放按钮，或点面板里的「纯人声版」重试。", 6500);
+  }
+
+  function alignAudio() {
+    const a = state.audio;
+    const v = state.video;
+    if (!a || !v) return;
+    try { a.currentTime = v.currentTime || 0; } catch (_) { /* ignore */ }
+    try {
+      a.volume = v.volume;
+      a.playbackRate = v.playbackRate || 1;
+    } catch (_) { /* ignore */ }
+  }
+
+  function attachVideoHandlers(video) {
+    const add = (type, fn) => {
+      video.addEventListener(type, fn);
+      state.handlers.push([type, fn]);
+    };
+    add("play", () => {
+      if (state.mode === "vocals" && state.audio) {
+        state.blocked = false;
+        alignAudio();
+        const p = state.audio.play();
+        if (p && p.catch) p.catch(onAudioRejected);
+      }
+    });
+    add("pause", () => { if (state.audio && !state.audio.paused) state.audio.pause(); });
+    add("seeking", alignAudio);
+    add("seeked", alignAudio);
+    add("ratechange", () => { if (state.audio) state.audio.playbackRate = video.playbackRate || 1; });
+    add("volumechange", () => { if (state.mode === "vocals" && state.audio) state.audio.volume = video.volume; });
+    add("ended", () => { if (state.audio && !state.audio.paused) state.audio.pause(); });
+  }
+
+  function bindInstanceToVideo(video) {
+    unbindVideo();
+    state.video = video;
+    state.savedMuted = video.muted;
+    attachVideoHandlers(video);
+    try { video.muted = true; } catch (_) { /* ignore */ }
+    alignAudio();
+    if (state.mode === "vocals" && !video.paused && state.audio) {
+      const p = state.audio.play();
+      if (p && p.catch) p.catch(onAudioRejected);
+    }
+  }
+
+  function syncTick() {
+    const a = state.audio;
+    const v = state.video;
+    if (!a || !v || state.phase === "idle") return;
+    if (state.mode !== "vocals") return;
+    if (!v.isConnected) return;
+    try { a.volume = v.volume; a.playbackRate = v.playbackRate || 1; } catch (_) { /* ignore */ }
+    if (v.paused) {
+      if (!a.paused) a.pause();
+    } else {
+      const drift = Math.abs((a.currentTime || 0) - (v.currentTime || 0));
+      if (drift > 0.35) alignAudio();
+      if (a.paused && !state.blocked) {
+        const p = a.play();
+        if (p && p.catch) p.catch(onAudioRejected);
+      }
+    }
+  }
+
+  function idTick() {
+    if (state.phase !== "vocals" && state.phase !== "original") return;
+    const cur = currentVideoId();
+    if (cur && state.expectedId && cur !== state.expectedId) {
+      endInline();
+      showToast("已切换到另一条视频，恢复原声。再点「♪ 纯人声」可处理这条。", 5800);
+      return;
+    }
+    const v = findActiveVideo();
+    if (v && v !== state.video && state.audio) {
+      // The same video was re-rendered by Douyin's SPA: rebind and keep the mode.
+      bindInstanceToVideo(v);
+      updateActivePanel();
+    } else if (state.video && !state.video.isConnected) {
+      endInline();
+      showToast("视频播放器已重新加载，已退出人声模式。", 4800);
+    }
+  }
+
+  function setInlineMode(mode) {
+    if (mode !== "vocals" && mode !== "original") return;
+    if (!state.video || !state.audio) return;
+    state.blocked = false;
+    if (mode === "original") {
+      state.mode = "original";
+      state.audio.pause();
+      try { state.video.muted = state.savedMuted; } catch (_) { /* ignore */ }
+    } else {
+      state.mode = "vocals";
+      try { state.video.muted = true; } catch (_) { /* ignore */ }
+      alignAudio();
+      if (!state.video.paused) {
+        const p = state.audio.play();
+        if (p && p.catch) p.catch(onAudioRejected);
+      }
+    }
+    updateActivePanel();
+  }
+
+  function endInline() {
+    clearInlineTimers();
+    if (state.audio) {
+      try { state.audio.pause(); } catch (_) { /* ignore */ }
+      try {
+        state.audio.removeAttribute("src");
+        state.audio.load();
+      } catch (_) { /* ignore */ }
+    }
+    unbindVideo();
+    state.audio = null;
+    state.phase = "idle";
+    state.mode = "vocals";
+    state.jobId = null;
+    state.expectedId = "";
+    state.target = "";
+    state.job = null;
+    state.blocked = false;
+    hidePanel();
+  }
+
+  function activateInline(jobId) {
+    const video = findActiveVideo();
+    if (!video) {
+      endInline();
+      showToast("找不到正在播放的视频，无法切换人声版。结果已保存在助手成品目录。", 6000);
+      return;
+    }
+    const audio = new Audio(HELPER + "api/jobs/" + encodeURIComponent(jobId) + "/audio");
+    audio.preload = "auto";
+    audio.volume = video.volume;
+    audio.playbackRate = video.playbackRate || 1;
+    audio.addEventListener("error", () => {
+      if (state.audio === audio) showToast("人声音轨加载失败：可点「原声版」恢复，或稍后重试。", 6000);
+    });
+    state.audio = audio;
+    state.mode = "vocals";
+    state.phase = "vocals";
+    state.blocked = false;
+    bindInstanceToVideo(video);
+    const kick = () => {
+      if (state.audio !== audio) return;
+      alignAudio();
+      if (!video.paused) {
+        const p = audio.play();
+        if (p && p.catch) p.catch(onAudioRejected);
+      }
+    };
+    if (audio.readyState >= 1) kick();
+    else audio.addEventListener("loadedmetadata", kick, { once: true });
+    state.syncTimer = setInterval(syncTick, 450);
+    state.idTimer = setInterval(idTick, 1100);
+    updateActivePanel();
+  }
+
+  // ---------- separation job for the in-page experience ----------
+  function handleStartError(err) {
+    endInline();
+    if (err === "helper_down") {
+      showToast("本地助手还没启动：先双击桌面上的「抖音纯人声助手」图标，看到任务栏右下角的小麦克风后，再点一次。", 7000);
+    } else if (err === "no_target") {
+      showToast("没有检测到当前视频。请先点开一条视频再试。", 5200);
+    } else {
+      showToast("处理失败：" + (err || "未知错误"), 7000);
+    }
+  }
+
+  function pollInline() {
+    if (state.phase !== "processing") return;
+    sendRuntime({ type: "DV_INLINE_POLL", jobId: state.jobId }).then((resp) => {
+      if (state.phase !== "processing") return;
+      if (!resp || !resp.ok) {
+        handleStartError(resp && resp.error);
+        return;
+      }
+      const job = resp.job || {};
+      if (job.state === "error") {
+        handleStartError(job.error || job.message || "处理失败");
+        return;
+      }
+      if (job.state === "done") {
+        state.job = job;
+        const nowId = currentVideoId();
+        if (nowId && state.expectedId && nowId !== state.expectedId) {
+          endInline();
+          showToast("原视频已不在播放，结果已自动保存到成品目录。需要时对当前视频再点一次「♪ 纯人声」。", 6000);
+          return;
+        }
+        activateInline(job.id);
+        return;
+      }
+      const pct = Math.max(0, Math.min(100, Number(job.progress) || 0));
+      setProcessingPanel(job.message || "正在分离人声…", pct);
+      state.pollTimer = setTimeout(pollInline, 700);
+    });
+  }
+
+  function startInline(target) {
+    if (state.phase === "processing") {
+      showToast("正在处理上一条视频，请稍候…", 3000);
+      return;
+    }
+    if (state.phase === "vocals" || state.phase === "original") {
+      showToast("当前视频已在页内人声模式中。可用面板切换原声/人声或退出。", 3600);
+      return;
+    }
+    let id = extractVideoId(target);
+    const pageId = currentVideoId();
+    if (!id) id = pageId;
+    if (!id) {
+      showToast("当前页面没有检测到视频 ID。请先点开一条视频（让地址栏出现 modal_id），或使用扩展弹窗粘贴分享链接。", 6000);
+      return;
+    }
+    state.expectedId = id;
+    state.target = "https://www.douyin.com/video/" + id;
+    state.jobId = null;
+    state.job = null;
+    state.mode = "vocals";
+    state.phase = "processing";
+    state.blocked = false;
+    setProcessingPanel("正在提交…", 1);
+    sendRuntime({ type: "DV_INLINE_START", target: state.target, model: "gpu_dml" }).then((resp) => {
+      if (state.phase !== "processing") return;
+      if (!resp || !resp.ok) {
+        handleStartError(resp && resp.error);
+        return;
+      }
+      state.jobId = resp.jobId;
+      setProcessingPanel("正在解析并下载视频…", 3);
+      state.pollTimer = setTimeout(pollInline, 500);
+    });
+  }
+
+  // ---------- floating button ----------
   function openHelper() {
     if (!chrome.runtime || !chrome.runtime.sendMessage) {
       showToast("扩展刚更新过：请先刷新这个抖音页面，再点「♪ 纯人声」。");
       return;
     }
     const target = getTarget();
-    try {
-      chrome.runtime.sendMessage({ type: "DV_OPEN_PROCESS", target }, (resp) => {
-        const lastError = chrome.runtime.lastError;
-        if (lastError || !resp) {
-          showToast("扩展刚更新过：请先刷新这个抖音页面（F5），再点「♪ 纯人声」。");
-          return;
-        }
-        if (!resp.ok) {
-          if (resp.error === "helper_down") {
-            showToast("本地助手还没启动：先双击桌面上的「抖音纯人声助手」图标，看到任务栏右下角的小麦克风后，再点一次这个按钮。", 7000);
-          } else {
-            showToast("打开本地助手失败：" + (resp.error || "请重试"));
-          }
-          return;
-        }
-        showToast(
-          target
-            ? "已发给本地助手，新标签页会自动处理并播放。"
-            : "当前地址里没有视频 ID：已打开助手页，把这条视频的分享链接贴进去即可。",
-          5600
-        );
-      });
-    } catch (_) {
-      showToast("扩展刚更新过：请刷新这个抖音页面（F5）后再试。");
+    if (target) {
+      startInline(target);
+      return;
     }
+    // No video id (e.g. a non-video page): open the normal helper page.
+    sendRuntime({ type: "DV_OPEN_HELPER", target: "" }).then((resp) => {
+      if (!resp || !resp.ok) {
+        if (resp && resp.error === "helper_down") {
+          showToast("本地助手还没启动：先双击桌面上的「抖音纯人声助手」图标，看到托盘小麦克风后再试。", 6500);
+        } else {
+          showToast("打开本地助手失败：" + ((resp && resp.error) || "请刷新页面后重试"));
+        }
+      }
+    });
   }
 
   function makeButton() {
@@ -83,18 +492,24 @@
     host.appendChild(makeButton());
   }
 
-  // The popup asks us whether this page has a video ID.
+  // ---------- messages from the extension popup ----------
   try {
     chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-      if (msg && msg.type === "DV_GET_TARGET") {
+      if (!msg) return;
+      if (msg.type === "DV_GET_TARGET") {
         sendResponse({ target: getTarget(), pageTitle: document.title || "" });
+        return;
+      }
+      if (msg.type === "DV_START_INLINE") {
+        startInline(typeof msg.target === "string" ? msg.target : "");
+        sendResponse({ ok: true });
       }
     });
   } catch (_) { /* extension context may have been invalidated by a reload */ }
 
   // 抖音是 SPA，页面切换时会重绘 DOM；定时补回按钮即可。
   const timer = setInterval(ensureButton, 1200);
-  window.addEventListener("pagehide", () => clearInterval(timer), { once: true });
+  window.addEventListener("pagehide", () => { clearInterval(timer); endInline(); }, { once: true });
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", ensureButton, { once: true });
   } else {

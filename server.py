@@ -323,6 +323,13 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 self._serve_file(out_dir / rel)
                 return
+            if action == "audio":
+                rel = files.get("vocals_wav")
+                if not rel or not (out_dir / rel).is_file():
+                    self._error_json(404, "没有可播放的纯人声音频。")
+                    return
+                self._serve_file(out_dir / rel)
+                return
             if action == "original":
                 source_file = job.get("source_file")
                 if not source_file or not Path(source_file).is_file():

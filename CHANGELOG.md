@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.1.0 — 2026-12-20
+
+- **In-page vocal mode**: the extension now keeps Douyin's own video and controls,
+  mutes it, and plays a time-synced vocal track from the local helper. A small
+  bottom-right panel switches between 「纯人声版」 and 「原声版」.
+- **Recommendation / following feeds**: reads the active feed slide's
+  `[data-e2e="feed-active-video"]` / `data-e2e-vid` instead of requiring a
+  `/video/<id>` detail URL.
+- Popup now offers 「页内处理当前视频」 as the primary action and keeps
+  「改用独立助手页处理」 as a fallback.
+- New `/api/jobs/<id>/audio` route serving the pure-vocal WAV for in-page sync.
+- Extension version 1.2.0; added bottom-right progress panel and auto-exit when
+  swiping to the next feed video.
+
 ## v1.0.0 — 2026-12-20
 
 Initial public release.

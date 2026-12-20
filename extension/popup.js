@@ -53,6 +53,22 @@ function openInHelper(text) {
   window.close();
 }
 
+function startInlineInTab(text) {
+  if (!activeTab || !text) return;
+  hideMessage();
+  try {
+    chrome.tabs.sendMessage(activeTab.id, { type: "DV_START_INLINE", target: text }, (resp) => {
+      if (chrome.runtime.lastError || !resp || !resp.ok) {
+        showMessage("没能在当前页面启动内嵌处理：请刷新抖音页面（F5）后再点这个扩展图标。");
+        return;
+      }
+      window.close();
+    });
+  } catch (_) {
+    showMessage("没能在当前页面启动内嵌处理：请刷新抖音页面（F5）后再试。");
+  }
+}
+
 async function startWith(text) {
   const clean = String(text || "").trim();
   if (!clean) {
@@ -87,12 +103,12 @@ async function render() {
   if (helperOk) {
     target = "";
     if (isDouyin(url)) {
-      target = hasVideoId(url) ? url : await askContentForTarget(activeTab.id);
+      target = await askContentForTarget(activeTab.id);
       if (!target && hasVideoId(url)) target = url;
     }
     if (target) {
       $("sec-go").hidden = false;
-      $("go-desc").textContent = "已识别当前抖音视频。点下面的按钮，新标签页会自动处理并播放纯人声版本。";
+      $("go-desc").textContent = "已识别当前抖音视频。点下面的按钮会在当前页面内处理：抖音播放器画面/控制不变，完成后在右下角面板切换纯人声版 / 原声版。";
       $("manual-kicker").textContent = "也可以";
       $("manual-title").textContent = "粘贴另一条抖音链接";
       $("manual-desc").textContent = "想处理别的视频？把分享链接或整段分享文本贴在这里也行。";
@@ -118,7 +134,8 @@ async function refresh() {
 }
 
 $("btn-recheck").addEventListener("click", refresh);
-$("btn-go").addEventListener("click", () => startWith(target));
+$("btn-go").addEventListener("click", () => startInlineInTab(target));
+$("btn-go-helper").addEventListener("click", () => startWith(target));
 $("btn-manual").addEventListener("click", () => startWith($("manual-input").value));
 $("manual-input").addEventListener("keydown", (ev) => {
   if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) startWith($("manual-input").value);
