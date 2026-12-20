@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>存储与设置 · 抖音纯人声助手</title>
+  <link rel="icon" type="image/png" href="/icon.png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="glow glow-a" aria-hidden="true"></div>
+  <div class="glow glow-b" aria-hidden="true"></div>
+
+  <main class="shell settings-shell">
+    <nav class="topbar">
+      <a class="settings-link" href="/">← 返回助手</a>
+    </nav>
+
+    <header class="hero settings-hero">
+      <div class="mark" aria-hidden="true"><img src="/icon.png" alt=""></div>
+      <div>
+        <p class="eyebrow">STORAGE &amp; CLEANUP</p>
+        <h1>存储与清理</h1>
+        <p class="lede">给下载的原视频和处理好的成品设一个滚动上限：旧的自动让位，避免越攒越多。</p>
+      </div>
+    </header>
+
+    <section class="card">
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">MEDIA CACHE USAGE</p>
+          <h2>现在占用的媒体缓存</h2>
+        </div>
+        <span id="usage-total" class="usage-total">…</span>
+      </div>
+      <div class="stat-grid">
+        <div class="stat">
+          <span class="stat-label">已处理成品</span>
+          <strong id="stat-items">…</strong>
+          <small id="stat-outputs">…</small>
+        </div>
+        <div class="stat">
+          <span class="stat-label">原视频下载缓存</span>
+          <strong id="stat-downloads">…</strong>
+          <small id="stat-downloads-count">…</small>
+        </div>
+        <div class="stat">
+          <span class="stat-label">处理中 / 未完成</span>
+          <strong id="stat-pending">…</strong>
+          <small>当前任务的临时文件</small>
+        </div>
+      </div>
+      <p class="hint">只统计视频媒体缓存。模型权重 <code>models\</code>、工具 <code>tools\</code>、运行环境
+        <code>.venv*\</code> 和程序本身不算在内，也不会被清理。</p>
+      <p class="path-line">成品目录：<code id="path-out">…</code><br>原视频目录：<code id="path-dl">…</code></p>
+      <div class="actions folder-actions">
+        <button id="open-out-folder" class="btn small" type="button">📁 打开成品文件夹</button>
+        <button id="open-downloads-folder" class="btn small" type="button">打开原视频文件夹</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <p class="eyebrow">RETENTION POLICY</p>
+      <h2>滚动保留上限</h2>
+      <p class="desc">每次处理完成后自动检查；超出后从最旧的开始删（连同对应的原视频缓存）。
+        <strong>最新的一个结果始终保留</strong>，即使它自己就超过上限。</p>
+      <form id="settings-form" novalidate>
+        <div class="form-row">
+          <label for="max-items">最多保留最近的视频</label>
+          <div class="input-with-unit">
+            <input id="max-items" type="number" min="0" max="500" step="1" value="10" inputmode="numeric">
+            <span>个</span>
+          </div>
+        </div>
+        <p class="field-hint">0 = 不限制数量。一个“视频”指一次处理结果（整个成品文件夹，含 MP4 / MKV / WAV）。</p>
+
+        <div class="form-row">
+          <label for="max-total">媒体缓存总大小上限</label>
+          <div class="input-with-unit">
+            <input id="max-total" type="number" min="0" max="1048576" step="128" value="2048" inputmode="numeric">
+            <span>MB</span>
+          </div>
+        </div>
+        <p class="field-hint">0 = 不限制大小。包含成品和原视频缓存；2048 MB = 2 GB，8192 MB = 8 GB。
+          两个上限同时生效，任意一个超限就删最旧的。</p>
+
+        <div class="actions">
+          <button id="btn-save" class="btn primary" type="submit">保存设置并清理</button>
+          <button id="btn-clean" class="btn" type="button">立即按已保存的设置清理</button>
+        </div>
+      </form>
+      <p id="form-msg" class="settings-msg" hidden></p>
+      <p id="deferred-note" class="status-note" hidden>有视频正在处理中，清理会在该任务完成后自动执行。</p>
+    </section>
+
+    <section class="card">
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">KEPT RESULTS</p>
+          <h2>当前保留的成品</h2>
+        </div>
+        <span id="items-count" class="meta"></span>
+      </div>
+      <div id="items-list" class="items-list"></div>
+    </section>
+
+    <footer>
+      <span>只在本机处理和存储 · 清理由你设置的上限自动触发</span>
+      <a class="settings-link" href="/">← 返回助手</a>
+    </footer>
+  </main>
+  <script src="/settings.js"></script>
+</body>
+</html>

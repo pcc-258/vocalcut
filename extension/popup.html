@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>抖音纯人声助手</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <img class="app-icon" src="icons/icon128.png" alt="">
+      <div>
+        <h1>抖音纯人声助手</h1>
+        <p class="sub">本机 AI · 去掉配乐，只留人声</p>
+      </div>
+    </header>
+
+    <div id="helper-status" class="status checking"><span class="dot"></span><span id="helper-text">正在检查本地助手…</span></div>
+
+    <section id="sec-start" class="panel" hidden>
+      <p class="kicker">第 1 步</p>
+      <h2>先启动本地助手</h2>
+      <p>双击桌面上的粉橙色麦克风图标 <b>「抖音纯人声助手」</b>。<br>看到任务栏右下角的小麦克风后，再点下面的按钮。</p>
+      <button id="btn-recheck" class="secondary">我已启动，重新检测</button>
+    </section>
+
+    <section id="sec-go" class="panel" hidden>
+      <p class="kicker">第 2 步</p>
+      <h2 id="go-title">处理当前抖音视频</h2>
+      <p id="go-desc" class="desc"></p>
+      <button id="btn-go" class="primary">处理当前视频 <span aria-hidden="true">→</span></button>
+    </section>
+
+    <section id="sec-manual" class="panel" hidden>
+      <p class="kicker" id="manual-kicker">或者</p>
+      <h2 id="manual-title">粘贴一条视频链接</h2>
+      <p class="desc" id="manual-desc">直接粘贴抖音分享链接或整段分享文本。</p>
+      <textarea id="manual-input" rows="3" spellcheck="false" placeholder="https://v.douyin.com/… 或整段分享文本"></textarea>
+      <button id="btn-manual" class="primary">用这条链接处理</button>
+    </section>
+
+    <p id="message" class="message" hidden></p>
+
+    <details class="more">
+      <summary>按钮在哪里？怎么用？</summary>
+      <p>打开抖音视频时，页面右下角还有一个 <b>「♪ 纯人声」</b> 浮动按钮，作用和这里的「处理当前视频」完全一样。</p>
+      <ol>
+        <li>点「处理当前视频」</li>
+        <li>新标签页里等它处理完（第一次会久一点）</li>
+        <li>页面里直接播放；可以下载 MP4 / MKV / WAV</li>
+      </ol>
+      <p>如果当前是推荐首页，要先点开想看的视频（让地址栏出现 <code>/video/</code> 或 <code>modal_id=</code>），再点这个扩展图标。</p>
+    </details>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

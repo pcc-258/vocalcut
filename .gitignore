@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Local virtual environments
+.venv/
+.venv-gpu/
+.venv-rocm/
+
+# Downloaded tools (restored by setup.ps1)
+tools/ffmpeg/
+tools/mpv/
+tools/_download/
+
+# Models and per-machine runtime data
+models/
+downloads/
+out/
+logs/
+gpu_work/
+rocm_work/
+settings.json
+settings.json.tmp
+
+# Build artifacts
+build/
+dist/
+*.spec
+DouyinVocals.exe
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

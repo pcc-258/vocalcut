@@ -1,0 +1,79 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  width: 372px;
+  color: #f2f4fa;
+  background: #0c0e16;
+  font: 13px/1.6 "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+}
+.wrap { padding: 16px 16px 14px; }
+header { display: flex; align-items: center; gap: 11px; margin-bottom: 12px; }
+.app-icon {
+  width: 42px; height: 42px; border-radius: 12px;
+  box-shadow: 0 6px 16px rgba(255, 77, 109, 0.3);
+}
+h1 { margin: 0; font-size: 16px; line-height: 1.35; letter-spacing: 0.01em; }
+.sub { margin: 2px 0 0; color: #8f96a8; font-size: 11.5px; }
+
+.status {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 10px; border-radius: 10px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #cfd4e2; font-size: 12px;
+}
+.dot { width: 8px; height: 8px; border-radius: 50%; background: #778096; flex: 0 0 auto; }
+.status.ok .dot { background: #34d399; box-shadow: 0 0 8px rgba(52, 211, 153, 0.65); }
+.status.ok { color: #b4f0d8; border-color: rgba(52, 211, 153, 0.25); background: rgba(52, 211, 153, 0.07); }
+.status.down .dot { background: #fbbf24; box-shadow: 0 0 8px rgba(251, 191, 36, 0.55); }
+.status.down { color: #ffe6a8; border-color: rgba(251, 191, 36, 0.25); background: rgba(251, 191, 36, 0.07); }
+
+.panel {
+  margin-top: 11px; padding: 12px 13px 13px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.085);
+}
+.panel h2 { margin: 0 0 6px; font-size: 14.5px; line-height: 1.4; }
+.panel .desc { margin: 0 0 10px; color: #aeb4c4; font-size: 12px; line-height: 1.65; }
+.kicker { margin: 0 0 3px; color: #22d3ee; font-size: 10.5px; font-weight: 700; letter-spacing: 0.1em; }
+.panel p { margin: 0 0 10px; color: #b9bfce; font-size: 12px; line-height: 1.7; }
+.panel p b { color: #ffd7de; }
+
+textarea {
+  display: block; width: 100%; resize: vertical; min-height: 66px;
+  padding: 9px 10px; margin-bottom: 9px;
+  color: #f2f4fa; background: rgba(4, 6, 12, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 9px;
+  font: 12px/1.55 "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  outline: none;
+}
+textarea:focus { border-color: rgba(34, 211, 238, 0.6); box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.12); }
+textarea::placeholder { color: #626a7c; }
+
+button {
+  font: 600 12.5px/1.2 "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  border-radius: 9px; padding: 9px 12px; cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #f2f4fa; background: rgba(255, 255, 255, 0.06);
+  transition: background 0.15s, filter 0.15s;
+}
+button:hover { background: rgba(255, 255, 255, 0.11); }
+button:disabled { opacity: 0.55; cursor: default; }
+button.primary {
+  width: 100%;
+  color: #20060c; border-color: transparent;
+  background: linear-gradient(135deg, #ff5c7a, #ff9a64);
+  box-shadow: 0 7px 18px rgba(255, 77, 109, 0.26);
+}
+button.primary:hover { filter: brightness(1.08); background: linear-gradient(135deg, #ff5c7a, #ff9a64); }
+button.secondary { width: 100%; }
+
+.message { margin: 10px 2px 0; font-size: 12px; color: #ffd2d8; line-height: 1.6; }
+.message.ok { color: #a7f3d0; }
+
+.more { margin-top: 11px; color: #97a0b3; font-size: 12px; }
+.more summary { cursor: pointer; color: #c5cbda; font-weight: 600; outline: none; }
+.more p, .more ol { margin: 8px 2px 0; line-height: 1.75; }
+.more ol { padding-left: 18px; }
+code { font: 11px/1.5 "Cascadia Mono", Consolas, monospace; color: #d7dbea; background: rgba(255, 255, 255, 0.07); padding: 1px 4px; border-radius: 4px; }
