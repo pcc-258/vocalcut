@@ -73,6 +73,40 @@
     return id ? "https://www.douyin.com/video/" + id : "";
   }
 
+  function collectPageVideos() {
+    const out = [];
+    const seen = new Set();
+    const add = (id, title) => {
+      if (!/^\d{19}$/.test(id) || seen.has(id) || out.length >= 200) return;
+      seen.add(id);
+      out.push({
+        id,
+        url: "https://www.douyin.com/video/" + id,
+        title: String(title || "").replace(/\s+/g, " ").trim().slice(0, 120),
+      });
+    };
+
+    // Current feed slide first, then any preloaded feed slides.
+    const active = activeFeedElement();
+    if (active) add(active.getAttribute("data-e2e-vid") || "", (active.innerText || "").slice(0, 120));
+    for (const el of document.querySelectorAll("[data-e2e-vid]")) {
+      if (isVisible(el)) add(el.getAttribute("data-e2e-vid") || "", (el.innerText || "").slice(0, 120));
+    }
+
+    // List pages (collections, search results, profiles, playlists, sidebar).
+    for (const a of document.querySelectorAll('a[href*="/video/"], a[href*="modal_id="]')) {
+      const href = a.href || "";
+      const id = extractVideoId(href);
+      if (!id) continue;
+      let title = (a.getAttribute("title") || a.getAttribute("aria-label") || a.innerText || "").trim();
+      if (!title && a.parentElement) title = (a.parentElement.innerText || "").trim();
+      const img = a.querySelector("img[alt]");
+      if (!title && img) title = img.getAttribute("alt") || "";
+      add(id, title);
+    }
+    return out;
+  }
+
   function findActiveVideo() {
     let best = null;
     let bestScore = -1;
@@ -498,6 +532,10 @@
       if (!msg) return;
       if (msg.type === "DV_GET_TARGET") {
         sendResponse({ target: getTarget(), pageTitle: document.title || "" });
+        return;
+      }
+      if (msg.type === "DV_GET_LIST") {
+        sendResponse({ videos: collectPageVideos() });
         return;
       }
       if (msg.type === "DV_START_INLINE") {

@@ -64,7 +64,7 @@ class StorageTestCase(unittest.TestCase):
             storage.save_settings({"max_items": 10, "max_total_mb": -5})
 
     def test_missing_settings_use_defaults(self) -> None:
-        self.assertEqual(storage.load_settings(), {"max_items": 10, "max_total_mb": 2048})
+        self.assertEqual(storage.load_settings(), {"max_items": 100, "max_total_mb": 20480})
 
 
 if __name__ == "__main__":

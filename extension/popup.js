@@ -5,6 +5,8 @@ const $ = (id) => document.getElementById(id);
 let activeTab = null;
 let helperOk = false;
 let target = "";
+let pageVideos = [];
+const selected = new Set();
 
 function hasVideoId(text) {
   return /(?<!\d)\d{19}(?!\d)/.test(String(text || ""));
@@ -49,8 +51,74 @@ function askContentForTarget(tabId) {
   });
 }
 
-function openInHelper(text) {
-  window.close();
+function askContentForList(tabId) {
+  return new Promise((resolve) => {
+    try {
+      chrome.tabs.sendMessage(tabId, { type: "DV_GET_LIST" }, (resp) => {
+        if (chrome.runtime.lastError || !resp || !Array.isArray(resp.videos)) resolve([]);
+        else resolve(resp.videos);
+      });
+    } catch (_) {
+      resolve([]);
+    }
+  });
+}
+
+function updateBatchButton() {
+  const n = selected.size;
+  $("btn-batch-go").textContent = "处理选中的 " + n + " 条";
+  $("btn-batch-go").disabled = n === 0;
+  $("btn-batch-all").textContent = n === pageVideos.length && n > 0 ? "取消全选" : "全选";
+}
+
+function renderBatch(videos) {
+  pageVideos = (Array.isArray(videos) ? videos : []).slice(0, 100);
+  selected.clear();
+  const show = helperOk && pageVideos.length >= 2;
+  $("sec-batch").hidden = !show;
+  if (!show) return;
+  $("batch-count").textContent = String(pageVideos.length);
+  const list = $("batch-list");
+  list.replaceChildren();
+  for (const v of pageVideos) {
+    const label = document.createElement("label");
+    label.className = "batch-item";
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.addEventListener("change", () => {
+      if (cb.checked) selected.add(v.id); else selected.delete(v.id);
+      updateBatchButton();
+    });
+    const text = document.createElement("span");
+    text.className = "batch-item-text";
+    text.textContent = v.title || ("视频 " + v.id.slice(-6));
+    const sub = document.createElement("span");
+    sub.className = "batch-item-sub";
+    sub.textContent = "ID " + v.id;
+    text.appendChild(sub);
+    label.appendChild(cb);
+    label.appendChild(text);
+    list.appendChild(label);
+  }
+  updateBatchButton();
+}
+
+function startBatch() {
+  if (selected.size === 0) return;
+  hideMessage();
+  const targets = pageVideos.filter((v) => selected.has(v.id)).map((v) => v.url).slice(0, 100);
+  chrome.runtime.sendMessage({ type: "DV_BATCH_START", targets }, (resp) => {
+    if (chrome.runtime.lastError || !resp || !resp.ok) {
+      const err = chrome.runtime.lastError ? chrome.runtime.lastError.message : (resp && resp.error);
+      if (err === "helper_down") {
+        showMessage("本地助手还没启动：先双击桌面图标，再回来点这个按钮。");
+      } else {
+        showMessage("批量任务启动失败：" + (err || "请刷新抖音页面后重试。"));
+      }
+      return;
+    }
+    window.close();
+  });
 }
 
 function startInlineInTab(text) {
@@ -98,6 +166,7 @@ async function render() {
   $("sec-start").hidden = helperOk;
   $("sec-go").hidden = true;
   $("sec-manual").hidden = !helperOk;
+  $("sec-batch").hidden = true;
   $("message").hidden = true;
 
   if (helperOk) {
@@ -122,6 +191,7 @@ async function render() {
       }
       $("manual-input").value = "";
     }
+    renderBatch(await askContentForList(activeTab.id));
   }
 }
 
@@ -136,6 +206,15 @@ async function refresh() {
 $("btn-recheck").addEventListener("click", refresh);
 $("btn-go").addEventListener("click", () => startInlineInTab(target));
 $("btn-go-helper").addEventListener("click", () => startWith(target));
+$("btn-batch-all").addEventListener("click", () => {
+  const list = $("batch-list");
+  const checkAll = selected.size !== pageVideos.length;
+  for (const cb of list.querySelectorAll('input[type="checkbox"]')) cb.checked = checkAll;
+  selected.clear();
+  if (checkAll) for (const v of pageVideos) selected.add(v.id);
+  updateBatchButton();
+});
+$("btn-batch-go").addEventListener("click", startBatch);
 $("btn-manual").addEventListener("click", () => startWith($("manual-input").value));
 $("manual-input").addEventListener("keydown", (ev) => {
   if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) startWith($("manual-input").value);

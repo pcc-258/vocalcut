@@ -280,6 +280,29 @@
     }
   }
 
+  async function loadExistingJob(jobId) {
+    try {
+      const resp = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`, { cache: "no-store" });
+      let data = null;
+      try { data = await resp.json(); } catch (_) { /* ignore */ }
+      if (!resp.ok) throw new Error((data && data.error) || `HTTP ${resp.status}`);
+      if (data.state === "done") {
+        statusCard.hidden = true;
+        setBusy(false);
+        showResult(data);
+      } else if (data.state === "error") {
+        showError(data.error || data.message || "处理失败");
+      } else {
+        setBusy(true);
+        errorCard.hidden = true;
+        statusCard.hidden = false;
+        pollJob(++activeToken, jobId);
+      }
+    } catch (err) {
+      showError("找不到这个处理结果（助手可能重启过）：" + (err && err.message ? err.message : err));
+    }
+  }
+
   btn.addEventListener("click", () => startJob(input.value, modelValue()));
   input.addEventListener("keydown", (ev) => {
     if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) {
@@ -299,10 +322,15 @@
   openDownloadsBtn.addEventListener("click", () => openFolder("downloads"));
 
   // 浏览器扩展会打开 /?url=<当前抖音地址>，这里自动开始。
-  const auto = new URLSearchParams(location.search).get("url");
+  const initialParams = new URLSearchParams(location.search);
+  const auto = initialParams.get("url");
   if (auto) {
     input.value = auto;
     try { history.replaceState(null, "", location.pathname); } catch (_) { /* ignore */ }
     startJob(auto, modelValue());
+  } else if (initialParams.get("job")) {
+    const existingJob = initialParams.get("job");
+    try { history.replaceState(null, "", location.pathname); } catch (_) { /* ignore */ }
+    loadExistingJob(existingJob);
   }
 })();

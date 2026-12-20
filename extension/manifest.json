@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "VocalCut · 抖音纯人声助手（本地）",
-  "version": "1.2.0",
-  "description": "在抖音推荐页 / 视频页内就地把背景音乐换成人声版：保留抖音播放器，原声/人声随时切换。",
+  "version": "1.3.0",
+  "description": "在抖音推荐页 / 关注页 / 视频页内就地切换人声与原声，支持本页多选批量处理；保留抖音播放器。",
   "permissions": ["activeTab", "scripting"],
   "host_permissions": [
     "http://127.0.0.1:18765/*",

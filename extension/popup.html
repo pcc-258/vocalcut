@@ -40,6 +40,17 @@
       <button id="btn-manual" class="primary">用这条链接处理</button>
     </section>
 
+    <section id="sec-batch" class="panel" hidden>
+      <p class="kicker">批量</p>
+      <h2>本页发现 <span id="batch-count">0</span> 个视频</h2>
+      <p class="desc">勾选要一起处理的视频（合集、搜索结果、作者主页等有视频列表的页面）。会按顺序排进本地队列，逐个 GPU 处理。</p>
+      <div id="batch-list" class="batch-list"></div>
+      <div class="batch-actions">
+        <button id="btn-batch-all" class="secondary tiny" type="button">全选</button>
+        <button id="btn-batch-go" class="primary" type="button">处理选中的 0 条</button>
+      </div>
+    </section>
+
     <p id="message" class="message" hidden></p>
 
     <details class="more">
@@ -51,6 +62,7 @@
         <li>完成后仍在抖音自己的播放器里：点复位面板切「纯人声版 / 原声版」</li>
       </ol>
       <p>推荐首页 / 关注页也支持：扩展会读取当前正在播放的那一条视频；如果读不到 ID，请点开视频或粘贴分享链接。</p>
+      <p>在合集 / 搜索 / 作者主页等有多个视频链接的页面，弹窗下方会出现「本页发现 N 个视频」，可以多选后批量处理。</p>
     </details>
   </div>
   <script src="popup.js"></script>

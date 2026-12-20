@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>批量处理队列 · VocalCut</title>
+  <link rel="icon" type="image/png" href="/icon.png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="glow glow-a" aria-hidden="true"></div>
+  <div class="glow glow-b" aria-hidden="true"></div>
+
+  <main class="shell settings-shell">
+    <nav class="topbar">
+      <a class="settings-link" href="/">← 返回助手</a>
+    </nav>
+
+    <header class="hero settings-hero">
+      <div class="mark" aria-hidden="true"><img src="/icon.png" alt=""></div>
+      <div>
+        <p class="eyebrow">BATCH QUEUE</p>
+        <h1>批量处理队列</h1>
+        <p class="lede">从合集、搜索页、主页或视频列表里勾选的多条视频会在这里按顺序自动处理。完成后点「查看」即可在页面里切换原声 / 人声。</p>
+      </div>
+    </header>
+
+    <section class="card">
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">PROGRESS</p>
+          <h2 id="batch-title">正在加载队列…</h2>
+        </div>
+        <span id="batch-summary" class="usage-total">…</span>
+      </div>
+      <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="batch-bar-fill"></i></div>
+      <div id="batch-list" class="batch-list"></div>
+      <p class="status-note">所有任务按顺序在本机 GPU 处理；同一时间只跑一条，不会把显卡或内存打爆。每个成品自动保存到 <code>out\</code>，并受右上角「存储与设置」的数量 / 总大小上限管理。</p>
+      <p id="batch-msg" class="settings-msg" hidden></p>
+    </section>
+
+    <footer>
+      <span>VocalCut · 本地批量队列</span>
+      <a class="settings-link" href="/">← 返回助手</a>
+    </footer>
+  </main>
+  <script src="/batch.js"></script>
+</body>
+</html>

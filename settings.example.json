@@ -1,4 +1,4 @@
 {
-  "max_items": 10,
-  "max_total_mb": 2048
+  "max_items": 100,
+  "max_total_mb": 20480
 }

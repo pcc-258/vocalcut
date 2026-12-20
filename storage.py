@@ -22,7 +22,7 @@ DOWNLOADS = ROOT / "downloads"
 SETTINGS_PATH = ROOT / "settings.json"
 INDEX_NAME = ".dydl-index.json"
 
-DEFAULT_SETTINGS: dict[str, int] = {"max_items": 10, "max_total_mb": 2048}
+DEFAULT_SETTINGS: dict[str, int] = {"max_items": 100, "max_total_mb": 20480}
 MAX_ITEMS = 500
 MAX_TOTAL_MB = 1024 * 1024  # 1 TB, effectively unlimited
 

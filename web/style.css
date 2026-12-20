@@ -266,6 +266,21 @@ footer .dot { opacity: 0.45; padding: 0 3px; }
 .items-empty { margin: 8px 0; color: var(--muted); font-size: 13px; }
 footer .settings-link { padding: 5px 10px; font-size: 11.5px; }
 
+.batch-list { margin-top: 13px; }
+.batch-row {
+  display: flex; align-items: center; gap: 12px;
+  padding: 11px 2px; border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+.batch-row:first-child { border-top: 0; }
+.batch-num { flex: 0 0 28px; color: var(--faint); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.batch-main { flex: 1; min-width: 0; }
+.batch-title-text { font-size: 13px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
+.batch-meta { margin-top: 3px; color: var(--faint); font-size: 11.5px; line-height: 1.5; }
+.batch-row.error .batch-meta { color: #ffb3bf; }
+.batch-right { flex: 0 0 auto; }
+.batch-status { color: var(--accent-2); font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.batch-status.fail { color: #ffb3bf; }
+
 @media (max-width: 660px) {
   body { padding-top: 26px; }
   .hero { gap: 14px; margin-bottom: 20px; }

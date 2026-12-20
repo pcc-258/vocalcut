@@ -282,6 +282,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/settings.js":
             self._static("settings.js")
             return
+        if path in ("/batch", "/batch.html"):
+            self._static("batch.html")
+            return
+        if path == "/batch.js":
+            self._static("batch.js")
+            return
         if path == "/icon.png":
             self._static("icon.png")
             return

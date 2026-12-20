@@ -89,5 +89,39 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
 
+  if (msg.type === "DV_BATCH_START") {
+    (async () => {
+      try {
+        if (!(await helperRunning())) {
+          sendResponse({ ok: false, error: "helper_down" });
+          return;
+        }
+        const targets = Array.isArray(msg.targets)
+          ? msg.targets.map((x) => String(x || "").trim()).filter(Boolean).slice(0, 100)
+          : [];
+        if (!targets.length) {
+          sendResponse({ ok: false, error: "empty_batch" });
+          return;
+        }
+        const ids = [];
+        for (const text of targets) {
+          const data = await jsonFetch(HELPER + "api/jobs", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text, model: msg.model || "gpu_dml" }),
+          });
+          ids.push(data.id);
+        }
+        await chrome.tabs.create({
+          url: HELPER + "batch?jobs=" + ids.join(","),
+        });
+        sendResponse({ ok: true, count: ids.length });
+      } catch (err) {
+        sendResponse({ ok: false, error: String((err && err.message) || err) });
+      }
+    })();
+    return true;
+  }
+
   return undefined;
 });

@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.2.0 — 2026-12-20
+
+- Batch multi-select in the popup: on list-like Douyin pages (collections,
+  search results, profile grids) it discovers video links and lets you tick
+  several to process as one queue.
+- New `/batch` queue page with per-video progress and 查看 / 切换音轨 links.
+- `/?job=<id>` result loading on the helper page.
+- Default rolling storage now **100 videos / 20480 MB (20 GB)**.
+- Extension version 1.3.0.
+
 ## v1.1.0 — 2026-12-20
 
 - **In-page vocal mode**: the extension now keeps Douyin's own video and controls,
