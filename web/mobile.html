@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0c0e16">
+  <title>VocalCut · 手机版</title>
+  <link rel="icon" type="image/png" href="/icon.png">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/mobile.css">
+</head>
+<body class="mobile-body">
+  <div class="glow glow-a" aria-hidden="true"></div>
+  <div class="glow glow-b" aria-hidden="true"></div>
+
+  <main class="shell mobile-shell">
+    <header class="mobile-hero">
+      <div class="mark" aria-hidden="true"><img src="/icon.png" alt=""></div>
+      <div>
+        <p class="eyebrow">VOCALCUT · PHONE / LAN</p>
+        <h1>抖音纯人声助手</h1>
+        <p class="lede">手机贴在电脑旁边：抖音 App 里 <strong>分享 → 复制链接</strong>，回到这里粘贴。处理在电脑 GPU 上跑。</p>
+      </div>
+    </header>
+
+    <section class="card mobile-card">
+      <label for="url-input">抖音分享链接 / 分享文本</label>
+      <textarea id="url-input" rows="4" maxlength="5000" spellcheck="false" autocomplete="off"
+        placeholder="在抖音 App 点「分享 → 复制链接」，然后粘贴到这里…"></textarea>
+      <button id="submit-btn" class="btn primary mobile-primary" type="button">在电脑上处理 · 只留人声 →</button>
+      <p class="hint">手机与电脑要连同一个 Wi-Fi。这个页面由你的电脑提供，不会把音频传到外网。</p>
+    </section>
+
+    <section id="status-card" class="card status-card" hidden aria-live="polite">
+      <div class="status-head">
+        <span class="spinner" aria-hidden="true"></span>
+        <span id="status-stage">准备中…</span>
+        <span id="status-pct" class="pct">0%</span>
+      </div>
+      <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="bar-fill"></i></div>
+      <p class="status-note">处理在电脑的 GPU 上进行；第一次用某个模型会下载权重，只下一次。</p>
+    </section>
+
+    <section id="error-card" class="card error-card" hidden role="alert">
+      <h2>没处理成功</h2>
+      <pre id="error-text"></pre>
+      <p class="status-note">手机端只负责提交和播放。请确认电脑上的 VocalCut 助手还在运行、手机与电脑在同一 Wi-Fi；如果提示配对码无效，请回电脑「存储与设置」重新扫码。</p>
+    </section>
+
+    <section id="result-card" class="card result-card" hidden>
+      <div class="result-head">
+        <div>
+          <p class="eyebrow">VOCALS ONLY</p>
+          <h2 id="result-title">处理完成</h2>
+          <p id="result-meta" class="meta"></p>
+        </div>
+        <span class="done-pill">背景音乐已分离</span>
+      </div>
+      <div class="player-toolbar mobile-toolbar">
+        <div class="mode-switch" role="group" aria-label="选择要听的音轨">
+          <button id="mode-vocals" class="mode-btn active" type="button" aria-pressed="true">纯人声版</button>
+          <button id="mode-original" class="mode-btn" type="button" aria-pressed="false">原声版</button>
+        </div>
+        <span id="mode-hint" class="mode-hint">当前播放：仅保留人声</span>
+      </div>
+      <div class="video-wrap">
+        <video id="player" controls playsinline preload="metadata"></video>
+      </div>
+      <p id="autoplay-tip" class="status-note" hidden>浏览器没有自动播放，点一下播放按钮即可。</p>
+      <div class="save-line">
+        <div class="save-info">
+          <span class="save-title">已自动保存到电脑</span>
+          <code id="save-path">out\</code>
+        </div>
+      </div>
+      <details class="more downloads">
+        <summary>下载 / 另存为（可选）</summary>
+        <div class="actions">
+          <a id="dl-mp4" class="btn" href="#">下载纯人声 MP4</a>
+        </div>
+      </details>
+      <p class="tiny">不用下载：点上面的「纯人声版 / 原声版」就能在页面里对比。处理完的成品保存在电脑的 <code>out\</code>，电脑上可以「打开成品文件夹」。</p>
+    </section>
+
+    <footer>
+      <span>VocalCut · 手机局域网版</span>
+      <span>电脑 GPU 处理 · 手机只负责提交和播放</span>
+    </footer>
+  </main>
+  <script src="/mobile.js"></script>
+</body>
+</html>

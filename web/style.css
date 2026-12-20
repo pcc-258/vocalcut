@@ -266,6 +266,13 @@ footer .dot { opacity: 0.45; padding: 0 3px; }
 .items-empty { margin: 8px 0; color: var(--muted); font-size: 13px; }
 footer .settings-link { padding: 5px 10px; font-size: 11.5px; }
 
+.mobile-pair { display: flex; align-items: flex-start; gap: 16px; flex-wrap: wrap; margin: 14px 0 8px; }
+#mobile-qr { width: 170px; height: 170px; flex: 0 0 auto; padding: 7px; border-radius: 12px; background: #fff; }
+.mobile-url-wrap { flex: 1 1 300px; min-width: 0; }
+.mobile-urls { display: flex; flex-direction: column; gap: 5px; margin-bottom: 6px; }
+.mobile-url { color: #9beef4; font-size: 12px; line-height: 1.5; word-break: break-all; text-decoration: none; }
+.mobile-url:hover { text-decoration: underline; }
+
 .batch-list { margin-top: 13px; }
 .batch-row {
   display: flex; align-items: center; gap: 12px;

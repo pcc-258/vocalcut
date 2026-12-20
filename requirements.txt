@@ -1,4 +1,4 @@
-﻿# Pinned Python packages for douyin-vocals (Python 3.12, Windows x64)
+﻿# Pinned Python packages for VocalCut (Python 3.12, Windows x64)
 # Install: python -m pip install -r requirements.txt --extra-index-url https://download.pytorch.org/whl/cpu
 
 altgraph==0.17.5
@@ -39,6 +39,7 @@ pyinstaller-hooks-contrib==2026.11
 pystray==0.19.5
 pywin32-ctypes==0.2.3
 PyYAML==6.0.5
+qrcode==8.3.1
 requests==2.34.2
 safetensors==0.8.0
 setuptools==78.1.0

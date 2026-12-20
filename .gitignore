@@ -23,6 +23,7 @@ gpu_work/
 rocm_work/
 settings.json
 settings.json.tmp
+mobile_token.txt
 
 # Build artifacts
 build/

@@ -9,10 +9,13 @@
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import queue
 import re
+import secrets
+import socket
 import sys
 import threading
 import time
@@ -29,7 +32,10 @@ ROOT = Path(__file__).resolve().parent
 WEB_DIR = ROOT / "web"
 HOST = "127.0.0.1"
 DEFAULT_PORT = 18765
+MOBILE_PORT = 18766
 MAX_BODY = 200_000
+MOBILE_TOKEN_PATH = ROOT / "mobile_token.txt"
+_MOBILE_TOKEN = ""
 
 _jobs: dict[str, dict] = {}
 _jobs_lock = threading.Lock()
@@ -48,6 +54,80 @@ CONTENT_TYPES = {
     ".svg": "image/svg+xml",
     ".ico": "image/x-icon",
 }
+
+
+def get_mobile_token() -> str:
+    """Persistent pairing code for the LAN mobile listener (never committed)."""
+    global _MOBILE_TOKEN
+    if _MOBILE_TOKEN:
+        return _MOBILE_TOKEN
+    try:
+        token = MOBILE_TOKEN_PATH.read_text(encoding="utf-8").strip()
+        if len(token) >= 16:
+            _MOBILE_TOKEN = token
+            return token
+    except OSError:
+        pass
+    token = secrets.token_urlsafe(24)
+    try:
+        MOBILE_TOKEN_PATH.write_text(token + "\n", encoding="utf-8")
+    except OSError:
+        pass
+    _MOBILE_TOKEN = token
+    return token
+
+
+def _rfc1918(ip: str) -> bool:
+    try:
+        p = [int(x) for x in ip.split(".")]
+        if len(p) != 4:
+            return False
+        return (p[0] == 10 or (p[0] == 172 and 16 <= p[1] <= 31)
+                or (p[0] == 192 and p[1] == 168))
+    except ValueError:
+        return False
+
+
+def _lan_ipv4s() -> list[str]:
+    """Best-effort LAN IPv4 candidates; prefers 192.168.x.x (usual home/office Wi-Fi)."""
+    found: set[str] = set()
+    try:
+        for info in socket.gethostbyname_ex(socket.gethostname())[2]:
+            if _rfc1918(info):
+                found.add(info)
+    except OSError:
+        pass
+    if not found:
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.connect(("10.255.255.255", 1))
+            found.add(s.getsockname()[0])
+            s.close()
+        except OSError:
+            pass
+    only_192 = sorted(ip for ip in found if ip.startswith("192.168."))
+    if only_192:
+        return only_192
+    return sorted(found)
+
+
+def mobile_urls() -> list[str]:
+    token = get_mobile_token()
+    return [f"http://{ip}:{MOBILE_PORT}/m?t={quote(token)}" for ip in _lan_ipv4s()]
+
+
+def _qr_png(url: str) -> bytes | None:
+    try:
+        import qrcode
+        qr = qrcode.QRCode(box_size=8, border=2)
+        qr.add_data(url)
+        qr.make(fit=True)
+        img = qr.make_image(fill_color="black", back_color="white")
+        buf = io.BytesIO()
+        img.save(buf, "PNG")
+        return buf.getvalue()
+    except Exception:
+        return None
 
 
 def _public_job(job: dict) -> dict:
@@ -181,6 +261,20 @@ class Handler(BaseHTTPRequestHandler):
     def _error_json(self, status: int, message: str) -> None:
         self._send_json({"error": message}, status)
 
+    def _send_png(self, data: bytes, status: int = 200) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", "image/png")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        if self.command != "HEAD":
+            try:
+                self.wfile.write(data)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                pass
+        self.close_connection = True
+
     def _serve_file(self, path: Path, download_name: str | None = None) -> None:
         try:
             size = path.stat().st_size
@@ -288,6 +382,15 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/batch.js":
             self._static("batch.js")
             return
+        if path in ("/m", "/mobile", "/mobile.html"):
+            self._static("mobile.html")
+            return
+        if path == "/mobile.js":
+            self._static("mobile.js")
+            return
+        if path == "/mobile.css":
+            self._static("mobile.css")
+            return
         if path == "/icon.png":
             self._static("icon.png")
             return
@@ -303,6 +406,18 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/settings":
             self._send_json({"settings": storage.load_settings(), "stats": storage.get_stats()})
+            return
+        if path == "/api/mobile":
+            urls = mobile_urls()
+            self._send_json({"port": MOBILE_PORT, "urls": urls, "primary": urls[0] if urls else None})
+            return
+        if path == "/api/mobile/qr.png":
+            urls = mobile_urls()
+            png = _qr_png(urls[0]) if urls else None
+            if not png:
+                self._error_json(404, "没有可用的局域网地址，或二维码组件不可用。")
+                return
+            self._send_png(png)
             return
 
         if path.startswith("/api/jobs/"):
@@ -494,6 +609,61 @@ class Handler(BaseHTTPRequestHandler):
         _ensure_worker()
         _queue.put(job_id)
         self._send_json(_public_job(job), 202)
+
+
+class MobileHandler(Handler):
+    """Restricted HTTP surface for phones on the same LAN.
+
+    Every data/API request needs the pairing token printed on the PC settings
+    page. Only job creation + reading job results are exposed; settings,
+    folder-opening and arbitrary local paths are not.
+    """
+
+    def _authorized(self) -> bool:
+        parsed = urlparse(self.path)
+        supplied = self.headers.get("X-VocalCut-Token") or ""
+        if not supplied:
+            supplied = (parse_qs(parsed.query).get("t") or [""])[0]
+        return bool(supplied and secrets.compare_digest(supplied, get_mobile_token()))
+
+    def _handle(self) -> None:
+        path = urlparse(self.path).path
+        if path in ("/", "/index.html", "/m", "/mobile", "/mobile.html"):
+            self._static("mobile.html")
+            return
+        if path in ("/mobile.js", "/mobile.css", "/style.css", "/icon.png", "/favicon.ico"):
+            super()._handle()
+            return
+        if path == "/api/health":
+            super()._handle()
+            return
+        if path.startswith("/api/"):
+            if not self._authorized():
+                self._error_json(401, "需要手机配对访问码：请用电脑「存储与设置」页的二维码重新打开。")
+                return
+            if path.startswith("/api/jobs/") and not path.rstrip("/").endswith("/open-folder"):
+                super()._handle()
+                return
+            self._error_json(403, "手机页面只能提交任务和查看结果。")
+            return
+        self._error_json(404, "Not found")
+
+    def do_POST(self) -> None:  # noqa: N802
+        if not self._authorized():
+            self._error_json(401, "需要手机配对访问码：请用电脑「存储与设置」页的二维码重新打开。")
+            return
+        if urlparse(self.path).path != "/api/jobs":
+            self._error_json(403, "手机页面只能提交任务。")
+            return
+        super().do_POST()
+
+
+def make_mobile_server(port: int = MOBILE_PORT) -> ThreadingHTTPServer:
+    """LAN-only listener for the phone page. Requires the pairing token."""
+    get_mobile_token()
+    httpd = ThreadingHTTPServer(("0.0.0.0", port), MobileHandler)
+    httpd.daemon_threads = True
+    return httpd
 
 
 def main(argv: list[str] | None = None) -> int:

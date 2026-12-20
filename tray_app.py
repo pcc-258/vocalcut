@@ -90,6 +90,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     httpd = None
+    mobile_httpd = None
     try:
         import server
         try:
@@ -108,6 +109,18 @@ def main(argv: list[str] | None = None) -> int:
             name="vocals-http",
             daemon=True,
         ).start()
+
+        try:
+            mobile_httpd = server.make_mobile_server(server.MOBILE_PORT)
+            threading.Thread(
+                target=mobile_httpd.serve_forever,
+                kwargs={"poll_interval": 0.25},
+                name="vocals-mobile-http",
+                daemon=True,
+            ).start()
+        except OSError as exc:
+            print(f"mobile LAN listener not started (port {server.MOBILE_PORT}): {exc}", flush=True)
+            mobile_httpd = None
 
         if not no_browser:
             threading.Timer(0.7, lambda: webbrowser.open(URL)).start()
@@ -128,6 +141,9 @@ def main(argv: list[str] | None = None) -> int:
                 if httpd is not None:
                     httpd.shutdown()
                     httpd.server_close()
+                if mobile_httpd is not None:
+                    mobile_httpd.shutdown()
+                    mobile_httpd.server_close()
             except Exception:
                 pass
             try:
@@ -159,6 +175,12 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 httpd.shutdown()
                 httpd.server_close()
+            except Exception:
+                pass
+        if mobile_httpd is not None:
+            try:
+                mobile_httpd.shutdown()
+                mobile_httpd.server_close()
             except Exception:
                 pass
 

@@ -195,5 +195,35 @@
   $("open-out-folder").addEventListener("click", () => openFolder("out"));
   $("open-downloads-folder").addEventListener("click", () => openFolder("downloads"));
 
+  async function loadMobile() {
+    try {
+      const resp = await fetch("/api/mobile", { cache: "no-store" });
+      const data = await resp.json();
+      const urls = Array.isArray(data.urls) ? data.urls : [];
+      const urlsEl = $("mobile-urls");
+      urlsEl.replaceChildren();
+      if (!urls.length) {
+        $("mobile-note").textContent = "没有检测到可用的局域网 IP 地址。请确认电脑连上了 Wi-Fi / 有线局域网。";
+        return;
+      }
+      for (const url of urls) {
+        const a = document.createElement("a");
+        a.className = "mobile-url";
+        a.href = url;
+        a.target = "_blank";
+        a.rel = "noopener";
+        a.textContent = url;
+        urlsEl.appendChild(a);
+      }
+      const qr = $("mobile-qr");
+      qr.src = "/api/mobile/qr.png?v=" + Date.now();
+      qr.hidden = false;
+      $("mobile-note").textContent = "手机扫二维码，或用浏览器打开上面的地址。地址里的配对码只对本机有效。";
+    } catch (err) {
+      $("mobile-note").textContent = "读取手机访问地址失败：" + (err && err.message ? err.message : err);
+    }
+  }
+
+  loadMobile();
   load();
 })();

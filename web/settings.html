@@ -60,6 +60,21 @@
       </div>
     </section>
 
+    <section class="card" id="mobile-card">
+      <p class="eyebrow">MOBILE · SAME WI-FI</p>
+      <h2>手机局域网访问</h2>
+      <p class="desc">让手机和电脑连<strong>同一个 Wi-Fi</strong>，用手机相机或浏览器扫描下面的二维码，即可打开 VocalCut 手机版：在手机浏览器里粘贴抖音分享链接，处理仍由这台电脑的 GPU 完成，完成后直接看纯人声 / 原声切换。</p>
+      <div class="mobile-pair">
+        <img id="mobile-qr" alt="手机访问二维码" width="190" height="190" hidden>
+        <div class="mobile-url-wrap">
+          <div id="mobile-urls" class="mobile-urls"></div>
+          <p id="mobile-note" class="field-hint">正在读取手机访问地址…</p>
+        </div>
+      </div>
+      <p class="field-hint">地址带本机随机配对码，只适合在可信的家庭 Wi-Fi 使用，不要发到公网。手机抖音 App 本身不允许第三方替换音频；这是最稳的替代方式（抖音 App「分享 → 复制链接」→ 回到手机浏览器页面粘贴）。</p>
+      <p class="field-hint">如果手机打不开：确认电脑和手机同一网段；Windows 防火墙首次可能拦截 18766 端口，需要在防火墙提示里允许「专用网络」，或由管理员放行 TCP 18766。</p>
+    </section>
+
     <section class="card">
       <p class="eyebrow">RETENTION POLICY</p>
       <h2>滚动保留上限</h2>
@@ -69,7 +84,7 @@
         <div class="form-row">
           <label for="max-items">最多保留最近的视频</label>
           <div class="input-with-unit">
-            <input id="max-items" type="number" min="0" max="500" step="1" value="10" inputmode="numeric">
+            <input id="max-items" type="number" min="0" max="500" step="1" value="100" inputmode="numeric">
             <span>个</span>
           </div>
         </div>
@@ -78,11 +93,11 @@
         <div class="form-row">
           <label for="max-total">媒体缓存总大小上限</label>
           <div class="input-with-unit">
-            <input id="max-total" type="number" min="0" max="1048576" step="128" value="2048" inputmode="numeric">
+            <input id="max-total" type="number" min="0" max="1048576" step="128" value="20480" inputmode="numeric">
             <span>MB</span>
           </div>
         </div>
-        <p class="field-hint">0 = 不限制大小。包含成品和原视频缓存；2048 MB = 2 GB，8192 MB = 8 GB。
+        <p class="field-hint">0 = 不限制大小。包含成品和原视频缓存；20480 MB = 20 GB，2048 MB = 2 GB。
           两个上限同时生效，任意一个超限就删最旧的。</p>
 
         <div class="actions">

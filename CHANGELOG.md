@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.3.0 — 2026-12-21
+
+- **Phone / LAN web version**: a second listener on port 18766 (`/m?t=…`)
+  serves a touch-friendly page for submitting a Douyin share link, watching the
+  PC-GPU-processed result and switching 纯人声版 / 原声版 on the phone.
+- Pairing token (`mobile_token.txt`, git-ignored) is baked into a QR code shown
+  in 存储与设置 → 手机局域网访问. The phone listener exposes only job submission
+  and job reading, not settings/folder actions.
+- New `qrcode` dependency; `/api/mobile` and `/api/mobile/qr.png` endpoints.
+- README explains why true in-app real-time audio replacement is not possible
+  on iOS/Android and documents the LAN fallback + firewall tips.
+
 ## v1.2.0 — 2026-12-20
 
 - Batch multi-select in the popup: on list-like Douyin pages (collections,
