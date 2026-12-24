@@ -20,8 +20,9 @@ VocalCut 是一个 Windows 本地工具：它下载公开的抖音视频，用 A
 - **只留人声，画面不动**：原视频流直接 copy，只替换音轨；同时输出双音轨 MKV 用于外部播放器对比。
 - **页面里即时切换「纯人声版 / 原声版」**：同一个播放器、同一进度位置，点一下切换，不用下载任何东西。
 - **GPU 加速**：
-  - 默认 **GPU 极速**：ONNX Runtime DirectML + `Kim_Vocal_2.onnx`（UVR 社区模型）。94 秒视频约 7 秒完成分离。
-  - 可选 **GPU 质量**：Windows 原生 ROCm PyTorch + Demucs `htdemucs_ft`。
+  - 默认 **GPU 极速**：Windows 原生 ROCm PyTorch + Demucs `htdemucs`。94 秒视频分离约 9–15 秒。
+  - 可选 **GPU 质量**：ROCm + Demucs `htdemucs_ft`（更重，约 20 秒）。
+  - GPU 后端**只用 ROCm**；不使用 `Kim_Vocal_2`：它是 ONNX 模型，而 Windows 上没有可用的 ROCm ONNX Runtime 后端，无法在 ROCm 上运行。
   - 页面只提供 GPU 模式，CPU 型号仅保留命令行排错入口。
 - **一条抖音链接就能跑**：支持 `www.douyin.com/video/…`、`v.douyin.com` 短链、整段分享文本、带 `modal_id` 的页面地址。
 - **Chrome / Edge 内嵌模式**：在**推荐页 / 关注页 / 视频页**点扩展图标（可选悬浮按钮：默认关闭，可在弹窗里开启、拖动或隐藏），右下角显示进度；完成后**不跳转、不新开播放器**，继续用抖音自己的画面和控制条，右下角小面板切「纯人声版 / 原声版」。推荐页直接读取正在播放的 `data-e2e-vid`，不需要先点进详情页。
@@ -42,11 +43,11 @@ VocalCut 是一个 Windows 本地工具：它下载公开的抖音视频，用 A
 | 系统 | Windows 10 / 11 x64 |
 | Python | 3.12 x64（安装时勾选 Add to PATH） |
 | 浏览器 | Chrome / Edge（本地界面与可选内嵌扩展） |
-| 显卡 | 支持 DirectML 的 AMD / Intel GPU；**已在 AMD Radeon RX 9070 XT 上实测**。其他 GPU 未验证 |
-| 磁盘 | 约 3–4 GB 运行环境 + 约 0.5 GB 模型（首次使用按需下载）；ROCm 可选环境另约 6 GB |
+| 显卡 | 支持 ROCm 的 AMD GPU（Windows 11）；**已在 AMD Radeon RX 9070 XT 上实测**。NVIDIA / Intel 未验证/不支持 |
+| 磁盘 | `.venv` 约 1 GB + ROCm 环境 `.venv-rocm` 约 6 GB + Demucs 权重约 0.4 GB（首次使用按需下载） |
 | 网络 | 首次安装、首次使用模型权重、下载抖音视频时需要联网 |
 
-> ROCm 仅适用于受支持的 AMD GPU（如 RX 9070 XT / gfx1201），并且需要 Windows 11 与足够新的 AMD 驱动。详见下文 [ROCm 可选质量后端](#rocm-可选质量后端)。
+> ROCm 仅适用于受支持的 AMD GPU（如 RX 9070 XT / gfx1201），并且需要 Windows 11 与足够新的 AMD 驱动。详见下文 [ROCm GPU 环境](#rocm-gpu-环境)。
 
 ---
 
@@ -61,10 +62,12 @@ cd vocalcut
 `setup.cmd` / `setup.ps1` 是幂等的首次安装脚本，会：
 
 1. 创建 `.venv` 并安装 Python 依赖（Demucs、dydl、PyInstaller、pystray 等，版本锁在 `requirements.txt`）；
-2. 创建 `.venv-gpu` 并安装 DirectML GPU 依赖（`requirements-directml.txt`，内含 `audio-separator`、`onnxruntime-directml`）；
+2. 检查 `.venv-rocm` 是否存在（ROCm 环境约 6 GB，需按 [ROCm GPU 环境](#rocm-gpu-环境) 手动配置，setup 不会自动安装）；
 3. 下载便携版 **ffmpeg**（gyan.dev）与 **mpv**（shinchiro 的 Windows 构建）到 `tools\`；
 4. 用 PyInstaller 打包无控制台的 `DouyinVocals.exe` 启动器；
 5. 在桌面创建粉橙色麦克风图标的「抖音纯人声助手」快捷方式。
+
+> GPU 模式需要 `.venv-rocm`；缺失时默认会退回 CPU `htdemucs_ft`（很慢），请先按下方 ROCm 章节配置。
 
 安装完成后：
 
@@ -162,9 +165,8 @@ vocals.cmd "链接或文件" --model gpu_rocm
 
 | `--model` | 含义 |
 |---|---|
-| `gpu_dml`（默认） | DirectML GPU · `Kim_Vocal_2` 极速模式 |
+| `gpu_rocm_fast`（默认） | ROCm GPU · Demucs `htdemucs` 极速模式（需 `.venv-rocm`） |
 | `gpu_rocm` | ROCm GPU · Demucs `htdemucs_ft` 质量模式（需 `.venv-rocm`） |
-| `gpu_rocm_fast` | ROCm GPU · Demucs `htdemucs` 单模型（更快，模型口径不同） |
 | `htdemucs_ft` / `htdemucs` | CPU 排错备用；页面不提供 |
 
 本地输入支持 mp4 / mkv / mov / webm / avi / flv 等视频，以及 wav / mp3 / m4a / flac 等纯音频。纯音频输入只生成 WAV。
@@ -182,8 +184,8 @@ vocals.cmd "链接或文件" --model gpu_rocm
         ▼
   ┌───────────────────────┬────────────────────────┐
   │ GPU 极速 (默认)        │ GPU 质量              │
-  │ DirectML · Kim_Vocal_2│ ROCm · htdemucs_ft    │
-  │ .venv-gpu 子进程       │ .venv-rocm 子进程      │
+  │ ROCm · htdemucs       │ ROCm · htdemucs_ft    │
+  │ .venv-rocm 子进程      │ .venv-rocm 子进程      │
   └───────────┬───────────┴───────────┬────────────┘
               ▼                       ▼
        vocals.wav（人声） + accompaniment.wav（伴奏）
@@ -194,8 +196,7 @@ vocals.cmd "链接或文件" --model gpu_rocm
 ```
 
 - **下载**：开源项目 [`zahT3/dydl`](https://github.com/zahT3/dydl) 解析抖音分享页（不依赖登录，也不走 yt-dlp 的 Douyin extractor；后者当前会被签名墙 403 挡住）。`dydl_fast.py` 保留 dydl 的解析/校验/索引逻辑，在大文件时用 8 个 HTTP Range 连接并行下载，写 `.part` 再合并；失败回退原单连接下载。
-- **GPU 极速**：`.venv-gpu\` 里是 [`python-audio-separator`](https://github.com/nomadkaraoke/python-audio-separator) 0.49.1 + ONNX Runtime DirectML 1.24.4，加载 `Kim_Vocal_2.onnx`（约 64 MB，下载到 `models\audio-separator\`）。首次加载/编译较慢，之后 94 秒音频约 7 秒。
-- **GPU 质量**：`.venv-rocm\` 是 Windows 原生 **ROCm 7.2.1 + PyTorch 2.9.1**（`torch.cuda` 设备），通过 `rocm_worker.py` 用 Demucs 4.1 跑 `htdemucs_ft`（权重来自 `models\huggingface\`）。这是**可选**环境，默认不装（约 6 GB）。
+- **GPU 环境**：`.venv-rocm\` 是 Windows 原生 **ROCm 7.2.1 + PyTorch 2.9.1**（`torch.cuda` 设备），通过 `rocm_worker.py` 用 Demucs 4.1 跑 `htdemucs` / `htdemucs_ft`（权重来自 `models\huggingface\`，约 400 MB）。GPU 模式只用 ROCm；旧版 ONNX/Kim 路径已停用。
 - **CPU 备用**：`vocals.py` 仍保留 Demucs CPU 路径，只用于命令行排错；PyTorch 会使用本机全部逻辑线程（额外 `jobs=2` 片段并行）。
 - **播放**：便携版 ffmpeg 9.1 自带 ffprobe；便携版 mpv 0.42 带 Lua 按键脚本 `tools\mpv_toggle_audio.lua`。
 
@@ -205,18 +206,16 @@ vocals.cmd "链接或文件" --model gpu_rocm
 
 | 输入 | 方式 | 分离耗时 | 整流程耗时 |
 |---|---|---:|---:|
-| 94 秒 / 1080p | **DirectML + Kim_Vocal_2** | 7.1 秒 | 约 10 秒（原视频已缓存） |
-| 94 秒 / 1080p | ROCm + htdemucs_ft | 12–14 秒（热身后）；新进程约 19 秒 | 约 21 秒 |
-| 94 秒 / 1080p | ROCm + htdemucs（单模型） | 约 3 秒 | — |
-| 928 秒 / 15.5 分钟 | **DirectML + Kim_Vocal_2** | 31.2 秒 | 53 秒（其中合成 20.1 秒） |
+| 94 秒 / 1080p | **ROCm + htdemucs（默认）** | 9.2 秒（热缓存）；新进程冷启动约 15 秒 | **11.3 秒**（含合成） |
+| 94 秒 / 1080p | ROCm + htdemucs_ft | 约 21.8 秒 | — |
 | 928 秒 | CPU + htdemucs_ft | — | 约 14 分半 |
 | 94 秒 | CPU + htdemucs_ft | — | 约 114 秒 |
 | 155 MB 原视频下载 | dydl 单连接 | — | 约 40 秒（某些时段单连接仅 ~0.4 MB/s） |
 | 155 MB 原视频下载 | **dydl_fast 8 路 Range** | — | **3.7 秒**（SHA256 与原文件一致） |
 
-> 时间随 GPU、驱动、网络及视频长度变化。ROCm 在测试机上能正确识别显卡并跑通 Demucs，但 `htdemucs_ft` 并没有比 DirectML 的小模型更快，所以默认仍是 DirectML。GPU 内核首次编译会让 ROCm 首次推理慢一些。结果卡片会显示每段的实际耗时。
+> 时间随 GPU、驱动、网络及视频长度变化。GPU 后端只使用 ROCm（AMD 显卡）；`htdemucs` 是默认极速档，`htdemucs_ft` 更慢但质量口径不同。ROCm 首次加载/编译权重会慢几秒。结果卡片会显示每段实际耗时。
 
-### ROCm 可选质量后端
+### ROCm GPU 环境
 
 本机已经装好的开发者可以跳过这一节；在新机器上需要手动安装（Windows 11 + Python 3.12 + AMD 显卡 + 驱动的版本需满足 AMD 兼容矩阵，ROCm 7.2.1 要求 ≥ 26.2.2；RX 9070 XT 属于 gfx1201）。
 
@@ -229,7 +228,7 @@ vocals.cmd "链接或文件" --model gpu_rocm
 # 期望：True AMD Radeon RX 9070 XT
 ```
 
-如果跳过这一步，页面选「GPU 质量」会提示缺少 `.venv-rocm`；选默认的「GPU 极速」不受影响。
+如果跳过这一步，GPU 模式会提示缺少 `.venv-rocm`；可先在命令行用 CPU 模型 `--model htdemucs_ft`，速度慢很多。
 
 ---
 
@@ -246,7 +245,7 @@ vocals.cmd "链接或文件" --model gpu_rocm
 | `meta.json` | 标题、作者、模型、时长、各段耗时、输出清单（也是缓存索引和清理依据） |
 
 - **原视频缓存**：`downloads\`（dydl 索引同步维护）。
-- **模型权重**：`models\huggingface\`（Demucs，约 400 MB）和 `models\audio-separator\`（Kim_Vocal_2，约 64 MB）。
+- **模型权重**：`models\huggingface\`（Demucs `htdemucs` / `htdemucs_ft`，约 400 MB）。
 - **不计入清理、也不会被删除**：`models\`、`tools\`、`.venv*\`、程序文件、你自己的本地源文件。
 
 ### 滚动清理（设置页）
@@ -290,7 +289,6 @@ vocalcut/
 ├─ setup.ps1 / setup.cmd
 ├─ vocals.cmd           # 命令行入口
 ├─ requirements.txt     # 主环境依赖锁（Python 3.12 / Windows x64）
-├─ requirements-directml.txt  # DirectML GPU 环境依赖锁
 ├─ settings.example.json
 ├─ CHANGELOG.md / CONTRIBUTING.md / THIRD_PARTY_NOTICES.md / LICENSE
 └─ .github/workflows/ci.yml
@@ -326,17 +324,17 @@ vocalcut/
 ## FAQ / 故障排查
 
 **“首次”是什么意思？**
-指**某个模型第一次被使用**时联网下载权重，只发生一次：`htdemucs_ft` 约 320 MB、`htdemucs` 约 80 MB、GPU `Kim_Vocal_2` 约 64 MB。不是每个视频都要下载，也不是用几次 CPU 就会变快。之后决定速度的是模型和硬件；同一视频 + 同一模型再次提交会直接命中缓存。
+指**某个模型第一次被使用**时联网下载权重，只发生一次：`htdemucs_ft` 约 320 MB、`htdemucs` 约 80 MB。不是每个视频都要下载，也不是用几次 CPU 就会变快。之后决定速度的是模型和硬件；同一视频 + 同一模型再次提交会直接命中缓存。
 
 **CPU 明明是多核，为什么还慢？**
 PyTorch 默认用全部逻辑线程；Demucs 的 `jobs=2` 额外片段并行只带来约 13% 提升。CPU 算力和 GPU 不在一个量级上，所以页面只保留 GPU 模式。
 
-**为什么默认不用 ROCm？**
-ROCm 可用且确实跑在 RX 9070 XT 上，但在 94 秒测试里 `htdemucs_ft` 热身后仍需 12–14 秒，而 DirectML 的 `Kim_Vocal_2` 是 7.1 秒。所以默认 DirectML；需要换模型质量口径时可选「GPU 质量」。
+**为什么默认用 ROCm，不用 Kim_Vocal_2？**
+`Kim_Vocal_2` 是 ONNX 模型，而 Windows 上没有可用的 ROCm ONNX Runtime 后端，无法在 ROCm 上运行。所以 GPU 路径已统一为 ROCm + Demucs：默认 `htdemucs`（极速），可选 `htdemucs_ft`（质量，更重）。旧的 ONNX/Kim 路径已停用并从页面和 CLI 选项移除。
 
 **能做到不完整下载就实时处理吗？**
 
-技术上可行，但本版**没有**做真正的流式处理。现在内嵌模式仍然是：识别当前播放的视频 → 后台并行下载整条原视频 → GPU 分离（94 秒视频约 7 秒、15.5 分钟约 31 秒分离）→ 再切到同步的纯人声音频。
+技术上可行，但本版**没有**做真正的流式处理。现在内嵌模式仍然是：识别当前播放的视频 → 后台并行下载整条原视频 → GPU 分离（94 秒视频约 9–15 秒）→ 再切到同步的纯人声音频。
 
 如果一定要“边播边出人声”，大致方案是：
 
@@ -344,13 +342,13 @@ ROCm 可用且确实跑在 RX 9070 XT 上，但在 94 秒测试里 `htdemucs_ft`
 2. 以 10–20 秒窗口（带重叠/交叉淡化）通过本地 WebSocket 发给本机 GPU worker；
 3. 把返回的人声块放进队列，与 `<video>` 的 `currentTime` 对齐播放。
 
-它比现在的方案复杂得多：第一段人声也要等一个窗口 + 推理（约 10–20 秒延迟，不是 0 延迟）；分块会损失上下文、在边界可能有音质/残留问题；用户拖进度条到还没处理的位置、倍速、暂停、切到推荐流下一条都要重新调度；还要处理音频捕获的权限与同步漂移。浏览器内直接跑 Kim_Vocal_2 / Demucs 级别的模型（WebGPU/WASM）目前也不现实。所以我们先做了更稳的「**整条快速处理 + 页内无缝切换**」：下载已有 8 路并行、GPU 后整条延迟已经降到了秒到几十秒量级。
+它比现在的方案复杂得多：第一段人声也要等一个窗口 + 推理（约 10–20 秒延迟，不是 0 延迟）；分块会损失上下文、在边界可能有音质/残留问题；用户拖进度条到还没处理的位置、倍速、暂停、切到推荐流下一条都要重新调度；还要处理音频捕获的权限与同步漂移。浏览器内直接跑 Demucs 级别的模型（WebGPU/WASM）目前也不现实。所以我们先做了更稳的「**整条快速处理 + 页内无缝切换**」：下载已有 8 路并行、GPU 后整条延迟已经降到了秒到几十秒量级。
 
 **页面按钮「打开成品文件夹」没有反应？**
 浏览器本身不能打开 `file://`，这个按钮是由本地助手调用资源管理器。确认托盘助手在运行、浏览器与助手在同一 Windows 用户下。如果仍失败会显示红字提示。
 
 **端口 18765 被占用**
-托盘应用会弹窗提示。可能已经开过助手：看右下角托盘里有没有小麦克风，有就双击打开页面。`server.py --port 18766` 可换端口调试，但扩展固定用 18765。
+托盘应用会弹窗提示。可能已经开过助手：看右下角托盘里有没有小麦克风，有就双击打开页面。`server.py --port 18767` 可换端口调试，但扩展固定用 18765（手机局域网版单独用 18766）。
 
 **抖音下载失败**
 仅支持公开视频的分享链接/页面地址；直播、图文、私密/好友可见、已删除的不支持。接口可能随抖音更新失效，可以尝试更新 dydl：
@@ -373,7 +371,7 @@ ROCm 可用且确实跑在 RX 9070 XT 上，但在 94 秒测试里 `htdemucs_ft`
 ## 限制与免责声明
 
 - 仅面向 **Windows 10/11 x64 + Python 3.12**，目前没有 macOS / Linux 支持。
-- DirectML 路径是 community/experimental 加速；ROCm 仅支持 AMD 列出的 RDNA/CDNA 型号，且还要匹配 Windows 驱动。其他 GPU 组合未验证。
+- GPU 仅支持 Windows 11 + AMD ROCm 兼容显卡（ROCm 仅支持 AMD 列出的 RDNA/CDNA 型号，且还要匹配 Windows 驱动）；NVIDIA / Intel 未支持。
 - 内嵌/推荐页支持读取抖音页面的 `data-e2e="feed-active-video"` / `data-e2e-vid` 标记；若抖音改版可能失效，此时会退回「用分享链接走独立助手页」。内嵌模式依赖抖音自身播放器与 `<video>` 元素的同步行为，遇到特殊播放器/活动页可能无法启用。
 - 抖音下载依赖分享页 / 非官方接口，平台改动可能导致解析失败；请只处理你有权保存、用于个人观看的视频。下载或录制可能受到平台服务条款或当地法律限制，使用风险由你自行承担。
 - 本工具不破解 DRM、不绕过登录或付费，不是官方产品；Douyin / ByteDance 商标归其权利人所有。
@@ -384,9 +382,8 @@ ROCm 可用且确实跑在 RX 9070 XT 上，但在 94 秒测试里 `htdemucs_ft`
 ## 致谢
 
 - [Demucs](https://github.com/facebookresearch/demucs) — Meta 的开源音源分离模型
-- [python-audio-separator](https://github.com/nomadkaraoke/python-audio-separator) — 丰富的 UVR 模型与 DirectML 支持
 - [dydl](https://github.com/zahT3/dydl) — 抖音分享链解析与下载
-- [ffmpeg](https://ffmpeg.org/) · [mpv](https://mpv.io/) · [PyTorch](https://pytorch.org/) · [ONNX Runtime](https://onnxruntime.ai/) · [pystray](https://github.com/moses-palmer/pystray) · [PyInstaller](https://pyinstaller.org/)
+- [ffmpeg](https://ffmpeg.org/) · [mpv](https://mpv.io/) · [PyTorch](https://pytorch.org/) · [pystray](https://github.com/moses-palmer/pystray) · [PyInstaller](https://pyinstaller.org/) · [qrcode](https://github.com/lincolnloop/python-qrcode)
 
 ## License
 

@@ -468,7 +468,7 @@
     state.phase = "processing";
     state.blocked = false;
     setProcessingPanel("正在提交…", 1);
-    sendRuntime({ type: "DV_INLINE_START", target: state.target, model: "gpu_dml" }).then((resp) => {
+    sendRuntime({ type: "DV_INLINE_START", target: state.target, model: "gpu_rocm_fast" }).then((resp) => {
       if (state.phase !== "processing") return;
       if (!resp || !resp.ok) {
         handleStartError(resp && resp.error);

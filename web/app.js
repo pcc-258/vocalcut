@@ -33,11 +33,11 @@
 
   const modelValue = () => {
     const el = document.querySelector('input[name="model"]:checked');
-    return el ? el.value : "gpu_dml";
+    return el ? el.value : "gpu_rocm_fast";
   };
 
   const MODEL_LABELS = {
-    gpu_dml: "GPU · Kim_Vocal_2",
+    gpu_dml: "旧版 GPU 结果",
     gpu_rocm: "GPU · ROCm htdemucs_ft",
     gpu_rocm_fast: "GPU · ROCm htdemucs",
     htdemucs_ft: "CPU · htdemucs_ft",

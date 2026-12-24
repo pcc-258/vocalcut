@@ -16,9 +16,12 @@ class VocalsHelpersTestCase(unittest.TestCase):
         self.assertEqual(vocals._safe_name("  ..  "), "media")
 
     def test_gpu_mode_constants(self) -> None:
-        self.assertIn("gpu_dml", vocals.MODEL_CHOICES)
+        self.assertNotIn("gpu_dml", vocals.MODEL_CHOICES)
+        self.assertIn("gpu_rocm_fast", vocals.MODEL_CHOICES)
         self.assertIn("gpu_rocm", vocals.ROCM_MODELS)
         self.assertEqual(vocals.ROCM_MODELS["gpu_rocm"], "htdemucs_ft")
+        self.assertEqual(vocals.ROCM_MODELS["gpu_rocm_fast"], "htdemucs")
+        self.assertIn(vocals.DEFAULT_MODEL, vocals.MODEL_CHOICES)
 
     def test_aweme_id_regex(self) -> None:
         m = re.search(r"(?<!\d)(\d{19})(?!\d)", "https://www.douyin.com/video/7665930064613199114")

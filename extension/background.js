@@ -44,7 +44,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         const data = await jsonFetch(HELPER + "api/jobs", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text, model: msg.model || "gpu_dml" }),
+          body: JSON.stringify({ text, model: msg.model || "gpu_rocm_fast" }),
         });
         sendResponse({ ok: true, jobId: data.id });
       } catch (err) {
@@ -108,7 +108,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           const data = await jsonFetch(HELPER + "api/jobs", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ text, model: msg.model || "gpu_dml" }),
+            body: JSON.stringify({ text, model: msg.model || "gpu_rocm_fast" }),
           });
           ids.push(data.id);
         }

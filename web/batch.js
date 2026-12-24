@@ -3,7 +3,7 @@
 
   const $ = (id) => document.getElementById(id);
   const MODEL_LABELS = {
-    gpu_dml: "GPU · Kim_Vocal_2",
+    gpu_dml: "旧版 GPU 结果",
     gpu_rocm: "GPU · ROCm htdemucs_ft",
     gpu_rocm_fast: "GPU · ROCm htdemucs",
     htdemucs_ft: "CPU · htdemucs_ft",

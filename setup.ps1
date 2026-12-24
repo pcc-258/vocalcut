@@ -11,7 +11,7 @@ function Write-Step([string]$Message) {
 }
 
 $venvPython = Join-Path $Root '.venv\Scripts\python.exe'
-$gpuVenvPython = Join-Path $Root '.venv-gpu\Scripts\python.exe'
+$rocmPython = Join-Path $Root '.venv-rocm\Scripts\python.exe'
 $ffmpegDir = Join-Path $Root 'tools\ffmpeg\bin'
 $mpvDir = Join-Path $Root 'tools\mpv'
 $downloadDir = Join-Path $Root 'tools\_download'
@@ -39,22 +39,20 @@ else {
     Write-Step 'Python packages already installed.'
 }
 
-# ------------------------------------------------- DirectML GPU environment
-if (-not (Test-Path -LiteralPath $gpuVenvPython)) {
-    Write-Step 'Creating DirectML GPU virtual environment (.venv-gpu)...'
-    $python = Get-Command python -ErrorAction SilentlyContinue
-    & $python.Source -m venv .venv-gpu
-    if ($LASTEXITCODE -ne 0) { throw 'Failed to create .venv-gpu' }
-}
-& $gpuVenvPython -c "import torch, torch_directml, audio_separator, onnxruntime, soundfile" 2>$null
-if ($LASTEXITCODE -ne 0) {
-    Write-Step 'Installing DirectML GPU packages (audio-separator + onnxruntime-directml). This is a large download...'
-    & $gpuVenvPython -m pip install --upgrade pip
-    & $gpuVenvPython -m pip install -r (Join-Path $Root 'requirements-directml.txt')
-    if ($LASTEXITCODE -ne 0) { throw 'DirectML pip install failed' }
+# ---------------------------------------------------------- ROCm GPU check
+# GPU separation uses ROCm (AMD, Windows 11). The environment is installed per
+# the README ROCm section because it depends on the GPU model and driver.
+if (Test-Path -LiteralPath $rocmPython) {
+    & $rocmPython -c "import torch; assert torch.cuda.is_available()" 2>$null
+    if ($LASTEXITCODE -eq 0) {
+        Write-Step 'ROCm GPU environment found (.venv-rocm).'
+    }
+    else {
+        Write-Step 'WARNING: .venv-rocm exists but torch.cuda is unavailable. Check the AMD driver / ROCm install (see README).'
+    }
 }
 else {
-    Write-Step 'DirectML GPU packages already installed.'
+    Write-Step 'ROCm GPU environment not found (.venv-rocm). GPU mode needs it: see the README ROCm section. CPU fallback still works.'
 }
 
 # ------------------------------------------------------------ download helper
@@ -163,5 +161,5 @@ Write-Host 'Setup complete.'
 Write-Host '  1) Double-click DouyinVocals.exe (or the desktop shortcut) -> browser opens http://127.0.0.1:18765/'
 Write-Host '  2) Optional: load the "extension" folder at chrome://extensions (Developer mode).'
 Write-Host '  3) Or run:  vocals.cmd "https://v.douyin.com/xxxx/"'
-Write-Host '  4) Optional ROCm quality backend: see README (manual, about 6 GB).'
+Write-Host '  4) GPU mode needs the ROCm environment (.venv-rocm): see README (about 6 GB).'
 Write-Host ''

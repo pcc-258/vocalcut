@@ -38,7 +38,7 @@
   let switchToken = 0;
 
   const MODEL_LABELS = {
-    gpu_dml: "GPU · Kim_Vocal_2",
+    gpu_dml: "旧版 GPU 结果",
     gpu_rocm: "GPU · ROCm htdemucs_ft",
     gpu_rocm_fast: "GPU · ROCm htdemucs",
     htdemucs_ft: "CPU · htdemucs_ft",
@@ -221,7 +221,7 @@
       const data = await api("/api/jobs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: cleaned, model: "gpu_dml" }),
+    body: JSON.stringify({ text: cleaned, model: "gpu_rocm_fast" }),
       });
       if (tokenNow !== activeToken) return;
       pollJob(tokenNow, data.id);

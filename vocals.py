@@ -37,6 +37,8 @@ DYDL_FAST = ROOT / "dydl_fast.py"
 OUT_ROOT = ROOT / "out"
 DOWNLOADS = ROOT / "downloads"
 MODELS_HOME = ROOT / "models"
+LOGS_DIR = ROOT / "logs"
+SEPARATION_ERROR_LOG = LOGS_DIR / "separation_errors.log"
 GPU_DIR = ROOT / ".venv-gpu"
 GPU_EXE = GPU_DIR / "Scripts" / "audio-separator.exe"
 GPU_MODEL_DIR = MODELS_HOME / "audio-separator"
@@ -55,8 +57,11 @@ os.environ.setdefault("HF_HOME", str(MODELS_HOME / "huggingface"))
 os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
 os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 
-DEFAULT_MODEL = GPU_MODEL if GPU_AVAILABLE else ("gpu_rocm" if ROCM_AVAILABLE else "htdemucs_ft")
-MODEL_CHOICES = (GPU_MODEL, "gpu_rocm", "gpu_rocm_fast", "htdemucs_ft", "htdemucs")
+# ROCm is the only supported GPU backend. Kim_Vocal_2 is an ONNX model and the
+# only ONNX Runtime GPU provider on Windows is DirectML, so that path is retired
+# and no longer offered. ROCm runs Demucs htdemucs (fast) and htdemucs_ft (quality).
+DEFAULT_MODEL = "gpu_rocm_fast" if ROCM_AVAILABLE else "htdemucs_ft"
+MODEL_CHOICES = ("gpu_rocm_fast", "gpu_rocm", "htdemucs_ft", "htdemucs")
 
 VIDEO_EXTS = {".mp4", ".mkv", ".mov", ".webm", ".m4v", ".avi", ".flv", ".ts", ".wmv", ".mpg", ".mpeg"}
 AUDIO_EXTS = {".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg", ".opus"}
@@ -73,6 +78,16 @@ class PipelineError(RuntimeError):
 
 def _noop_progress(_pct: int, _msg: str) -> None:
     pass
+
+
+def _log_separation_failure(backend: str, rc: int, tail_lines: list[str]) -> None:
+    try:
+        LOGS_DIR.mkdir(parents=True, exist_ok=True)
+        with open(SEPARATION_ERROR_LOG, "a", encoding="utf-8") as fh:
+            fh.write(f"\n[{time.strftime('%Y-%m-%d %H:%M:%S')}] {backend} exit={rc}\n")
+            fh.write("\n".join(tail_lines[-200:]) + "\n")
+    except OSError:
+        pass
 
 
 def _run(cmd: list[Any], timeout: Optional[float] = None) -> subprocess.CompletedProcess:
@@ -405,7 +420,10 @@ def _separate_rocm(input_wav: Path, out_dir: Path, demucs_model: str,
                    on_progress: ProgressFn = _noop_progress) -> None:
     """Run Demucs on the ROCm PyTorch GPU through .venv-rocm/rocm_worker.py."""
     if not ROCM_AVAILABLE:
-        raise PipelineError("ROCm GPU 环境不存在（缺少 .venv-rocm）。请用默认的 GPU 极速模式，或按 README 配置 ROCm。")
+        raise PipelineError(
+            "ROCm GPU 环境不存在（缺少 .venv-rocm）。请按 README 的 ROCm 安装步骤配置 .venv-rocm；"
+            "也可以先在命令行用 CPU 模型 --model htdemucs_ft。"
+        )
     GPU_WORK.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="rocm_", dir=GPU_WORK))
     proc = None
@@ -451,14 +469,16 @@ def _separate_rocm(input_wav: Path, out_dir: Path, demucs_model: str,
             if line.startswith("STATUS "):
                 continue
             tail.append(line)
-            if len(tail) > 80:
-                del tail[:40]
+            if len(tail) > 400:
+                del tail[:200]
         rc = proc.wait()
         if rc != 0:
+            _log_separation_failure(f"ROCm/{demucs_model}", rc, tail)
             raise PipelineError(
-                "ROCm GPU 分离失败。\n"
-                + _tail("\n".join(tail[-30:]), 10)
-                + "\n可以改用「GPU 极速（DirectML · Kim_Vocal_2）」再试。"
+                f"ROCm GPU 分离失败（退出码 {rc}）。\n"
+                + _tail("\n".join(tail[-30:]), 14)
+                + "\n可以改用另一档 ROCm 模型再试（GPU 极速 / GPU 质量），或更新 AMD 显卡驱动。"
+                + "\n完整输出已写入 logs\\separation_errors.log。"
             )
         for name in ("vocals.wav", "accompaniment.wav"):
             src = result_dir / name
@@ -591,7 +611,19 @@ def process_media(
             gc.collect()
         elif model in ROCM_MODELS:
             on_progress(15, f"ROCm GPU 分离人声（{ROCM_MODELS[model]}）…")
-            _separate_rocm(temp_in, out_dir, ROCM_MODELS[model], on_progress)
+            last_exc: Optional[PipelineError] = None
+            for attempt in (1, 2):
+                try:
+                    _separate_rocm(temp_in, out_dir, ROCM_MODELS[model], on_progress)
+                    last_exc = None
+                    break
+                except PipelineError as exc:
+                    last_exc = exc
+                    if attempt == 1:
+                        on_progress(15, "ROCm 分离遇到异常，正在自动重试一次…")
+                        time.sleep(0.5)
+            if last_exc is not None:
+                raise last_exc
             del data
             gc.collect()
         else:
@@ -871,8 +903,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     )
     parser.add_argument("inputs", nargs="*", help="抖音链接/分享文本，或本地视频/音频文件/目录")
     parser.add_argument("--model", choices=MODEL_CHOICES, default=DEFAULT_MODEL,
-                        help=f"分离模型：gpu_dml=DirectML GPU 极速（默认）；gpu_rocm=ROCm GPU + htdemucs_ft；"
-                             f"gpu_rocm_fast=ROCm GPU + htdemucs；htdemucs_ft/htdemucs=CPU（仅命令行排错用）。"
+                        help=f"分离模型：gpu_rocm_fast=ROCm GPU + htdemucs（默认，极速）；"
+                             f"gpu_rocm=ROCm GPU + htdemucs_ft（质量，更重）；"
+                             f"htdemucs_ft/htdemucs=CPU（仅命令行排错用）。"
                              f"当前默认 {DEFAULT_MODEL}")
     parser.add_argument("--force", action="store_true", help="忽略已有结果，重新分离")
     parser.add_argument("--play", action="store_true", help="处理完后用 mpv 播放（按 A 切换人声/原声）")

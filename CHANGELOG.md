@@ -2,6 +2,15 @@
 
 ## v1.4.0 — 2026-12-25
 
+- **GPU backend switched to ROCm only**: default is now `gpu_rocm_fast`
+  (ROCm PyTorch + Demucs `htdemucs`), quality is `gpu_rocm` (`htdemucs_ft`).
+  `Kim_Vocal_2` / ONNX / DirectML are retired and removed from the page, CLI
+  choices, setup and docs (Kim is ONNX; Windows has no ROCm ONNX Runtime).
+- URL input is canonicalized and validated before any download; 18-digit /
+  truncated IDs, note links and unknown Douyin URLs now get a clear *link*
+  error instead of a GPU error. Added tests.
+- ROCm separation failures now log full output to `logs/separation_errors.log`
+  and retry once automatically; progress messages include the real exit code.
 - Floating page button is now **off by default** (it covered Douyin's volume
   controls). Enable it from the popup toggle; when shown it can be dragged
   anywhere (position saved in `chrome.storage.local`) and hidden with ×.
