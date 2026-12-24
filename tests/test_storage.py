@@ -15,7 +15,7 @@ def make_item(out_dir: Path, dl_dir: Path, number: int, out_kb: int = 512, dl_kb
     (item_dir / "meta.json").write_text(json.dumps({
         "title": f"Video {number}",
         "created": 1000 + number,
-        "model": "gpu_dml",
+        "model": "gpu_rocm_fast",
         "duration": 60,
         "aweme_id": str(number),
         "source_file": str(source),

@@ -39,13 +39,7 @@ DOWNLOADS = ROOT / "downloads"
 MODELS_HOME = ROOT / "models"
 LOGS_DIR = ROOT / "logs"
 SEPARATION_ERROR_LOG = LOGS_DIR / "separation_errors.log"
-GPU_DIR = ROOT / ".venv-gpu"
-GPU_EXE = GPU_DIR / "Scripts" / "audio-separator.exe"
-GPU_MODEL_DIR = MODELS_HOME / "audio-separator"
-GPU_MODEL_FILE = "Kim_Vocal_2.onnx"
-GPU_MODEL = "gpu_dml"
-GPU_WORK = ROOT / "gpu_work"
-GPU_AVAILABLE = GPU_EXE.is_file()
+SEP_WORK = ROOT / "gpu_work"
 ROCM_DIR = ROOT / ".venv-rocm"
 ROCM_PY = ROCM_DIR / "Scripts" / "python.exe"
 ROCM_WORKER = ROOT / "rocm_worker.py"
@@ -57,9 +51,8 @@ os.environ.setdefault("HF_HOME", str(MODELS_HOME / "huggingface"))
 os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
 os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 
-# ROCm is the only supported GPU backend. Kim_Vocal_2 is an ONNX model and the
-# only ONNX Runtime GPU provider on Windows is DirectML, so that path is retired
-# and no longer offered. ROCm runs Demucs htdemucs (fast) and htdemucs_ft (quality).
+# ROCm is the only supported GPU backend (AMD, Windows 11).
+# ROCm runs Demucs htdemucs (fast) and htdemucs_ft (quality).
 DEFAULT_MODEL = "gpu_rocm_fast" if ROCM_AVAILABLE else "htdemucs_ft"
 MODEL_CHOICES = ("gpu_rocm_fast", "gpu_rocm", "htdemucs_ft", "htdemucs")
 
@@ -330,92 +323,6 @@ def _write_wav(path: Path, tensor: Any, sr: int) -> None:
     _write_wav_array(path, tensor.detach().cpu().float().numpy().T, sr)
 
 
-def _separate_gpu(input_wav: Path, on_progress: ProgressFn = _noop_progress) -> tuple[Any, int]:
-    """在 AMD/Intel Windows GPU 上通过 ONNX Runtime DirectML 运行 Kim_Vocal_2。
-
-    返回 (波形 float32 [frames, channels], sample_rate)。work dir 强制 ASCII 路径，
-    避免第三方 CLI 处理中文路径时出问题。
-    """
-    if not GPU_AVAILABLE:
-        raise PipelineError(
-            "GPU 分离环境还不存在（缺少 .venv-gpu）。可改用 CPU 模型，"
-            "或按 README 的 GPU 环境安装说明配置。"
-        )
-    import soundfile as sf
-
-    GPU_WORK.mkdir(parents=True, exist_ok=True)
-    GPU_MODEL_DIR.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix="job_", dir=GPU_WORK))
-    try:
-        in_ascii = work / "input.wav"
-        out_dir = work / "out"
-        out_dir.mkdir()
-        shutil.copyfile(input_wav, in_ascii)
-        try:
-            info = sf.info(str(in_ascii))
-            seconds = float(info.frames) / max(1, int(info.samplerate))
-        except Exception:
-            seconds = 60.0
-
-        cmd = [
-            str(GPU_EXE), str(in_ascii),
-            "--use_directml",
-            "--model_filename", GPU_MODEL_FILE,
-            "--single_stem", "Vocals",
-            "--output_format", "WAV",
-            "--use_soundfile",
-            "--model_file_dir", str(GPU_MODEL_DIR),
-            "--output_dir", str(out_dir),
-        ]
-        env = os.environ.copy()
-        env["PYTHONUTF8"] = "1"
-        env["PYTHONIOENCODING"] = "utf-8"
-        env["PATH"] = str(TOOLS / "ffmpeg" / "bin") + os.pathsep + env.get("PATH", "")
-        # 本机 RX 9070 XT 实测约 0.07 秒推理 / 秒音频；加上模型加载与写入的估计值。
-        est_seconds = max(6.0, seconds * 0.075 + 4.0)
-        pct_last = 16
-        t0 = time.time()
-        try:
-            proc = subprocess.Popen(
-                cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                text=True, encoding="utf-8", errors="replace", bufsize=1, env=env,
-            )
-        except OSError as exc:
-            raise PipelineError(f"无法启动 GPU 分离器：{exc}") from exc
-        tail: list[str] = []
-        try:
-            assert proc.stdout is not None
-            for line in proc.stdout:
-                tail.append(line.rstrip())
-                if len(tail) > 80:
-                    del tail[:40]
-                elapsed = time.time() - t0
-                pct = min(93, 16 + int(77 * elapsed / est_seconds))
-                if pct > pct_last:
-                    pct_last = pct
-                    on_progress(pct, "GPU 加速分离人声（DirectML）…")
-            rc = proc.wait()
-        except Exception:
-            proc.kill()
-            raise
-        if rc != 0:
-            raise PipelineError(
-                "GPU 分离失败（DirectML）。\n"
-                + _tail("\n".join(tail[-30:]), 12)
-                + "\n可以改用「GPU 质量（ROCm · htdemucs_ft）」再试，或更新显卡驱动。"
-            )
-        candidates = sorted(out_dir.glob("*Vocals*.wav")) or sorted(out_dir.glob("*.wav"))
-        if not candidates:
-            raise PipelineError("GPU 分离完成但没有找到输出 WAV。")
-        values, sr_out = sf.read(str(candidates[0]), dtype="float32", always_2d=True)
-        values = values[:, :2]
-        if values.shape[1] == 1:
-            values = _repeat_channels(values)
-        return values, int(sr_out)
-    finally:
-        shutil.rmtree(work, ignore_errors=True)
-
-
 def _separate_rocm(input_wav: Path, out_dir: Path, demucs_model: str,
                    on_progress: ProgressFn = _noop_progress) -> None:
     """Run Demucs on the ROCm PyTorch GPU through .venv-rocm/rocm_worker.py."""
@@ -424,8 +331,8 @@ def _separate_rocm(input_wav: Path, out_dir: Path, demucs_model: str,
             "ROCm GPU 环境不存在（缺少 .venv-rocm）。请按 README 的 ROCm 安装步骤配置 .venv-rocm；"
             "也可以先在命令行用 CPU 模型 --model htdemucs_ft。"
         )
-    GPU_WORK.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix="rocm_", dir=GPU_WORK))
+    SEP_WORK.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix="rocm_", dir=SEP_WORK))
     proc = None
     try:
         in_ascii = work / "input.wav"
@@ -595,21 +502,7 @@ def process_media(
         length = data.shape[0]
         t_sep_start = time.perf_counter()
 
-        if model == GPU_MODEL:
-            on_progress(15, "GPU 加速分离人声（DirectML）…")
-            gpu_vocals, sr_out = _separate_gpu(temp_in, on_progress)
-            if sr_out != sr:
-                raise PipelineError(f"GPU 模型输出采样率 {sr_out} 与输入 {sr} 不一致。")
-            n = min(len(data), len(gpu_vocals))
-            vocals_arr = gpu_vocals[:n].copy()
-            accompaniment_arr = data[:n].copy() - vocals_arr
-            del gpu_vocals
-            on_progress(95, "写出人声 / 伴奏 WAV…")
-            _write_wav_array(out_dir / "vocals.wav", vocals_arr, sr_out)
-            _write_wav_array(out_dir / "accompaniment.wav", accompaniment_arr, sr_out)
-            del vocals_arr, accompaniment_arr, data
-            gc.collect()
-        elif model in ROCM_MODELS:
+        if model in ROCM_MODELS:
             on_progress(15, f"ROCm GPU 分离人声（{ROCM_MODELS[model]}）…")
             last_exc: Optional[PipelineError] = None
             for attempt in (1, 2):
