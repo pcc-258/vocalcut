@@ -571,12 +571,10 @@ class Handler(BaseHTTPRequestHandler):
         if len(text) > 5000:
             self._error_json(400, "输入太长了，只需要粘贴链接或分享文本。")
             return
-        if not vocals._looks_like_douyin(text):
-            self._error_json(
-                400,
-                "没认出抖音链接。请粘贴 www.douyin.com/video/…、v.douyin.com 短链、"
-                "带链接的分享文本，或带 modal_id 的网址。",
-            )
+        try:
+            target, _known_id = vocals.canonicalize_douyin_input(text)
+        except vocals.PipelineError as exc:
+            self._error_json(400, str(exc))
             return
         if model not in vocals.MODEL_CHOICES:
             self._error_json(400, "不支持的模型。")
@@ -585,7 +583,7 @@ class Handler(BaseHTTPRequestHandler):
         job_id = uuid.uuid4().hex[:16]
         job = {
             "id": job_id,
-            "text": text,
+            "text": target,
             "model": model,
             "state": "queued",
             "progress": 0,

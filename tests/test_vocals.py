@@ -25,6 +25,36 @@ class VocalsHelpersTestCase(unittest.TestCase):
         self.assertIsNotNone(m)
         self.assertEqual(m.group(1), "7665930064613199114")
 
+    def test_canonicalize_valid_formats(self) -> None:
+        canonical = "https://www.douyin.com/video/7665930064613199114"
+        for raw in (
+            "https://www.douyin.com/video/7665930064613199114?modeFrom=recommend",
+            "www.douyin.com/video/7665930064613199114",
+            "https://www.douyin.com/?modal_id=7665930064613199199",
+            "https://www.iesdouyin.com/share/video/7665930064613199114/",
+            "7665930064613199114",
+        ):
+            target, aweme_id = vocals.canonicalize_douyin_input(raw)
+            self.assertTrue(target.startswith("https://www.douyin.com/video/"))
+            self.assertEqual(len(aweme_id), 19)
+        target, aweme_id = vocals.canonicalize_douyin_input("v.douyin.com/AbC_123/")
+        self.assertEqual((target, aweme_id), ("https://v.douyin.com/AbC_123/", ""))
+
+    def test_canonicalize_rejects_truncated_id_instead_of_gpu_error(self) -> None:
+        with self.assertRaises(vocals.PipelineError) as ctx:
+            vocals.canonicalize_douyin_input("https://www.douyin.com/video/771243126858515210?modeFrom=")
+        message = str(ctx.exception)
+        self.assertIn("18 位", message)
+        self.assertIn("19 位", message)
+        self.assertNotIn("GPU", message)
+
+    def test_canonicalize_rejects_note_and_unknown_url(self) -> None:
+        with self.assertRaises(vocals.PipelineError) as ctx:
+            vocals.canonicalize_douyin_input("https://www.douyin.com/note/7665930064613199114")
+        self.assertIn("图文", str(ctx.exception))
+        with self.assertRaises(vocals.PipelineError):
+            vocals.canonicalize_douyin_input("https://www.douyin.com/user/abc")
+
 
 if __name__ == "__main__":
     unittest.main()

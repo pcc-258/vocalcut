@@ -104,6 +104,67 @@ def _looks_like_douyin(text: str) -> bool:
             or re.search(r"(?<!\d)\d{19}(?!\d)", text) is not None)
 
 
+_DOUYIN_MEDIA_PATH_RE = re.compile(
+    r"(?i)(?:www\.|m\.)?(?:ies)?douyin\.com/(?:share/)?(video|note)/(\d+)"
+)
+_DOUYIN_MODAL_ID_RE = re.compile(r"(?i)[?&](?:modal_id|aweme_id|item_id)=(\d+)")
+_DOUYIN_SHORT_LINK_RE = re.compile(r"(?i)(?:https?://)?v\.douyin\.com/([A-Za-z0-9_-]+)")
+
+
+def canonicalize_douyin_input(raw: str) -> tuple[str, str]:
+    """Normalize a Douyin share text / URL to a canonical target.
+
+    Returns ``(target_url, aweme_id)``; aweme_id is empty for short links that
+    still need to be resolved. Raises PipelineError with a *link* error (never a
+    GPU error) for truncated IDs, note links and other unsupported targets.
+    """
+    text = str(raw or "").strip().replace("\u200b", "").replace("\ufeff", "")
+    text = text.replace("\u3000", " ").replace("\xa0", " ")
+    if not text:
+        raise PipelineError("输入为空。")
+
+    m = _DOUYIN_MEDIA_PATH_RE.search(text)
+    if m:
+        kind, vid = m.group(1).lower(), m.group(2)
+        if kind == "note":
+            raise PipelineError("这是抖音图文 / 笔记链接，目前只支持视频链接。请换一条视频的分享链接。")
+        if len(vid) != 19:
+            raise PipelineError(
+                f"链接里的抖音视频 ID 不完整：应该是 19 位数字，这段里只有 {len(vid)} 位（{vid}）。\n"
+                "请回抖音点「分享 → 复制链接」重新复制完整链接后再试。"
+            )
+        return f"https://www.douyin.com/video/{vid}", vid
+
+    m = _DOUYIN_MODAL_ID_RE.search(text)
+    if m:
+        vid = m.group(1)
+        if len(vid) != 19:
+            raise PipelineError(
+                f"链接里的 modal_id 不完整：应该是 19 位数字，这段里只有 {len(vid)} 位（{vid}）。"
+                "请重新复制视频分享链接。"
+            )
+        return f"https://www.douyin.com/video/{vid}", vid
+
+    if "douyin.com" in text and re.search(r"(?i)/video/", text):
+        raise PipelineError("链接里 /video/ 后面不是 19 位数字视频 ID。请重新从抖音「分享 → 复制链接」复制。")
+
+    m = _DOUYIN_SHORT_LINK_RE.search(text)
+    if m:
+        return f"https://v.douyin.com/{m.group(1)}/", ""
+
+    m = re.search(r"(?<!\d)(\d{19})(?!\d)", text)
+    if m:
+        vid = m.group(1)
+        return f"https://www.douyin.com/video/{vid}", vid
+
+    if "douyin.com" in text or "iesdouyin.com" in text:
+        raise PipelineError(
+            "没认出这个抖音链接。请使用视频详情页 https://www.douyin.com/video/<19位ID>、"
+            "v.douyin.com 短链、整段分享文本，或带 modal_id 的视频地址。"
+        )
+    raise PipelineError("输入里没有有效的抖音链接。请粘贴抖音「分享 → 复制链接」得到的链接或分享文本。")
+
+
 def _short(text: str, limit: int = 70) -> str:
     text = re.sub(r"\s+", " ", text).strip()
     return text if len(text) <= limit else text[: limit - 1] + "…"
@@ -678,13 +739,13 @@ def process_url(
     raw = raw.strip()
     if not raw:
         raise PipelineError("输入为空。")
+    target, known_id = canonicalize_douyin_input(raw)
     out_root = (out_root or OUT_ROOT).resolve()
     on_progress(1, "检查链接…")
 
     # 网址里已经带 19 位 aweme_id（/video/<id>、?modal_id=<id>、分享文本等）时，先查缓存。
-    m = re.search(r"(?<!\d)(\d{19})(?!\d)", raw)
-    if m:
-        aweme_id = m.group(1)
+    if known_id:
+        aweme_id = known_id
         out_dir = out_root / f"douyin_{aweme_id}"
         meta = _read_meta(out_dir)
         if not force and _cache_valid(out_dir, meta, f"douyin:{aweme_id}", model):
@@ -695,15 +756,15 @@ def process_url(
             return res
 
     t_download = time.perf_counter()
-    info = download_douyin(raw, on_progress)
+    info = download_douyin(target, on_progress)
     download_seconds = round(time.perf_counter() - t_download, 2)
-    aweme_id = str(info.get("aweme_id") or (info.get("media") or {}).get("aweme_id") or (m.group(1) if m else ""))
+    aweme_id = str(info.get("aweme_id") or (info.get("media") or {}).get("aweme_id") or known_id)
     if not aweme_id:
         raise PipelineError("未能从 dydl 结果中识别视频 ID。")
     out_dir = out_root / f"douyin_{_safe_name(aweme_id, 40)}"
     meta_fields = {
         "source_key": f"douyin:{aweme_id}",
-        "source_url": raw,
+        "source_url": target,
         "aweme_id": aweme_id,
         "title": str(info.get("title") or aweme_id),
         "author": str(info.get("author") or ""),
