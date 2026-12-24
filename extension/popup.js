@@ -203,6 +203,15 @@ async function refresh() {
   await render();
 }
 
+function loadFabSetting() {
+  try {
+    chrome.storage.local.get(["dvFabHidden"], (data) => {
+      if (chrome.runtime.lastError) return;
+      $("fab-toggle").checked = data.dvFabHidden === false;
+    });
+  } catch (_) { /* ignore */ }
+}
+
 $("btn-recheck").addEventListener("click", refresh);
 $("btn-go").addEventListener("click", () => startInlineInTab(target));
 $("btn-go-helper").addEventListener("click", () => startWith(target));
@@ -216,6 +225,9 @@ $("btn-batch-all").addEventListener("click", () => {
 });
 $("btn-batch-go").addEventListener("click", startBatch);
 $("btn-manual").addEventListener("click", () => startWith($("manual-input").value));
+$("fab-toggle").addEventListener("change", (ev) => {
+  try { chrome.storage.local.set({ dvFabHidden: !ev.target.checked }); } catch (_) { /* ignore */ }
+});
 $("manual-input").addEventListener("keydown", (ev) => {
   if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) startWith($("manual-input").value);
 });
@@ -223,5 +235,6 @@ $("manual-input").addEventListener("keydown", (ev) => {
 (async () => {
   activeTab = (await chrome.tabs.query({ active: true, currentWindow: true }))[0] || null;
   helperOk = await checkHelper();
+  loadFabSetting();
   await render();
 })();

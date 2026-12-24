@@ -503,28 +503,162 @@
     });
   }
 
+  // The floating button is hidden by default (it used to cover Douyin's own
+  // volume/controls). The popup toggle writes chrome.storage.local and can
+  // bring it back; when shown it can be dragged anywhere and hidden with ×.
+  const FAB_HIDDEN_KEY = "dvFabHidden";
+  const FAB_POS_KEY = "dvFabPos";
+  let fabEnabled = false;
+  let fabPrefsLoaded = false;
+  let fabPos = null;
+
+  function clampFabPos(x, y, btn) {
+    const w = btn.offsetWidth || 100;
+    const h = btn.offsetHeight || 40;
+    return {
+      x: Math.round(Math.max(4, Math.min(Number(x) || 0, Math.max(4, innerWidth - w - 4)))),
+      y: Math.round(Math.max(4, Math.min(Number(y) || 0, Math.max(4, innerHeight - h - 4)))),
+    };
+  }
+
+  function applyFabPos(btn, pos) {
+    if (!pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y)) return;
+    const p = clampFabPos(pos.x, pos.y, btn);
+    btn.style.left = p.x + "px";
+    btn.style.top = p.y + "px";
+    btn.style.right = "auto";
+    btn.style.bottom = "auto";
+  }
+
+  function saveFabPos(pos) {
+    try { chrome.storage.local.set({ [FAB_POS_KEY]: pos }); } catch (_) { /* ignore */ }
+  }
+
+  function hideFabByUser() {
+    try { chrome.storage.local.set({ [FAB_HIDDEN_KEY]: true }); } catch (_) { /* ignore */ }
+    fabEnabled = false;
+    const el = document.getElementById(BTN_ID);
+    if (el) el.remove();
+    showToast("已隐藏悬浮按钮。想再显示：点扩展图标 → 勾选「在抖音页面显示悬浮按钮」。", 6000);
+  }
+
   function makeButton() {
     const btn = document.createElement("button");
     btn.id = BTN_ID;
     btn.type = "button";
-    btn.title = "把当前视频发给本机助手：去掉背景音乐，只保留人声";
-    btn.innerHTML = '<span class="dv-note">♪</span><span class="dv-text">纯人声</span>';
+    btn.title = "点一下：把当前视频发给本机助手，去掉背景音乐只保留人声。可拖动；点右上角 × 隐藏（扩展弹窗里可重新开启）。";
+    btn.innerHTML = '<span class="dv-note">♪</span><span class="dv-text">纯人声</span>'
+      + '<span class="dv-x" role="button" aria-label="隐藏悬浮按钮" title="隐藏悬浮按钮">×</span>';
+
+    let drag = null;
+    let justDragged = false;
+    const endDrag = (ev) => {
+      if (!drag) return;
+      const moved = drag.moved;
+      drag = null;
+      btn.classList.remove("dv-dragging");
+      try { btn.releasePointerCapture(ev.pointerId); } catch (_) { /* ignore */ }
+      if (moved) {
+        saveFabPos(fabPos);
+        justDragged = true;
+        setTimeout(() => { justDragged = false; }, 0);
+      }
+    };
+
+    btn.addEventListener("pointerdown", (ev) => {
+      ev.stopPropagation();
+      if (ev.button !== 0 || ev.target.closest(".dv-x")) return;
+      const r = btn.getBoundingClientRect();
+      drag = {
+        id: ev.pointerId, startX: ev.clientX, startY: ev.clientY,
+        left: r.left, top: r.top, moved: false,
+      };
+      try { btn.setPointerCapture(ev.pointerId); } catch (_) { /* ignore */ }
+    });
+    btn.addEventListener("pointermove", (ev) => {
+      if (!drag || drag.id !== ev.pointerId) return;
+      const dx = ev.clientX - drag.startX;
+      const dy = ev.clientY - drag.startY;
+      if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+      drag.moved = true;
+      btn.classList.add("dv-dragging");
+      fabPos = clampFabPos(drag.left + dx, drag.top + dy, btn);
+      applyFabPos(btn, fabPos);
+      ev.preventDefault();
+    });
+    btn.addEventListener("pointerup", endDrag);
+    btn.addEventListener("pointercancel", endDrag);
+    btn.addEventListener("mousedown", (ev) => ev.stopPropagation());
     btn.addEventListener("click", (ev) => {
       ev.preventDefault();
       ev.stopPropagation();
+      if (justDragged) {
+        justDragged = false;
+        return;
+      }
+      if (ev.target.closest(".dv-x")) {
+        hideFabByUser();
+        return;
+      }
       openHelper();
     });
-    btn.addEventListener("pointerdown", (ev) => ev.stopPropagation());
-    btn.addEventListener("mousedown", (ev) => ev.stopPropagation());
     return btn;
   }
 
   function ensureButton() {
+    if (!fabPrefsLoaded || !fabEnabled) return;
     if (document.getElementById(BTN_ID)) return;
     const host = document.body || document.documentElement;
     if (!host) return;
-    host.appendChild(makeButton());
+    const btn = makeButton();
+    host.appendChild(btn);
+    applyFabPos(btn, fabPos);
   }
+
+  function loadFabPrefs() {
+    try {
+      chrome.storage.local.get([FAB_HIDDEN_KEY, FAB_POS_KEY], (data) => {
+        if (chrome.runtime.lastError) {
+          fabPrefsLoaded = true;
+          return;
+        }
+        // undefined = fresh install: hidden by default.
+        fabEnabled = data[FAB_HIDDEN_KEY] === false;
+        const p = data[FAB_POS_KEY];
+        fabPos = p && Number.isFinite(p.x) && Number.isFinite(p.y) ? p : null;
+        fabPrefsLoaded = true;
+        ensureButton();
+      });
+    } catch (_) {
+      fabPrefsLoaded = true;
+    }
+  }
+
+  try {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== "local") return;
+      if (changes[FAB_HIDDEN_KEY]) {
+        fabEnabled = changes[FAB_HIDDEN_KEY].newValue === false;
+        if (fabEnabled) {
+          ensureButton();
+        } else {
+          const el = document.getElementById(BTN_ID);
+          if (el) el.remove();
+        }
+      }
+      if (changes[FAB_POS_KEY]) {
+        const p = changes[FAB_POS_KEY].newValue;
+        fabPos = p && Number.isFinite(p.x) && Number.isFinite(p.y) ? p : null;
+        const btn = document.getElementById(BTN_ID);
+        if (btn && fabPos) applyFabPos(btn, fabPos);
+      }
+    });
+  } catch (_) { /* extension context may have been invalidated by a reload */ }
+
+  window.addEventListener("resize", () => {
+    const btn = document.getElementById(BTN_ID);
+    if (btn && fabPos) applyFabPos(btn, fabPos);
+  });
 
   // ---------- messages from the extension popup ----------
   try {
@@ -545,12 +679,12 @@
     });
   } catch (_) { /* extension context may have been invalidated by a reload */ }
 
-  // 抖音是 SPA，页面切换时会重绘 DOM；定时补回按钮即可。
+  // 抖音是 SPA，页面切换时会重绘 DOM；定时补回按钮（仅在用户开启时）。
   const timer = setInterval(ensureButton, 1200);
   window.addEventListener("pagehide", () => { clearInterval(timer); endInline(); }, { once: true });
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", ensureButton, { once: true });
+    document.addEventListener("DOMContentLoaded", loadFabPrefs, { once: true });
   } else {
-    ensureButton();
+    loadFabPrefs();
   }
 })();

@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.4.0 — 2026-12-25
+
+- Floating page button is now **off by default** (it covered Douyin's volume
+  controls). Enable it from the popup toggle; when shown it can be dragged
+  anywhere (position saved in `chrome.storage.local`) and hidden with ×.
+- Popup gets a “在抖音页面显示『♪ 纯人声』悬浮按钮” setting.
+
 ## v1.3.0 — 2026-12-21
 
 - **Phone / LAN web version**: a second listener on port 18766 (`/m?t=…`)
