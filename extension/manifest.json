@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "VocalCut · 抖音纯人声助手（本地）",
-  "version": "1.6.1",
+  "version": "1.6.2",
   "description": "在抖音推荐页 / 关注页 / 视频页内就地切换人声与原声，支持本页多选批量处理；保留抖音播放器。",
   "permissions": ["activeTab", "scripting", "storage"],
   "host_permissions": [

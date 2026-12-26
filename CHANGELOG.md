@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.5.2 — 2026-12-27
+
+- Downloads now probe CDN `line=0..4` and use the fastest line; the 100.5 MB
+  long video dropped from ~170 s to ~11.2 s with an identical SHA-256. Live
+  byte progress is polled into the job message (no more stuck-at-2% UI).
+- All processing child processes (`ffmpeg`, ROCm worker, dydl, mpv) launch with
+  `CREATE_NO_WINDOW`, so no console windows pop up over games.
+- Recommendation-page double audio: gate any additional playing `<video>`
+  elements through silent Web Audio gain while inline mode is active, and
+  restore them on exit. Extension 1.6.2.
+
 ## v1.5.1 — 2026-12-27
 
 - Fix feed edge case found in real testing: swiping to a live / non-video feed

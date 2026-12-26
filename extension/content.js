@@ -19,6 +19,7 @@
     graph: null,
     vocalGain: null,
     vocalSource: null,
+    extraGraphs: new Set(),
     handlers: [],
     pollTimer: null,
     syncTimer: null,
@@ -270,6 +271,7 @@
       const audible = vocalsOn && !!state.video && !state.video.muted;
       try { state.vocalGain.gain.value = audible ? 1 : 0; } catch (_) { /* ignore */ }
     }
+    gateOtherPlayingVideos(active);
     const panel = document.getElementById(PANEL_ID);
     if (panel) {
       const dbg = active ? {
@@ -280,6 +282,25 @@
         vocal: state.vocalGain ? Number(state.vocalGain.gain.value) : null,
       } : null;
       try { panel.dataset.audio = dbg ? JSON.stringify(dbg) : ""; } catch (_) { /* ignore */ }
+    }
+  }
+
+  // Recommendation feeds can keep a second <video> (preload / blurred layer)
+  // playing in the page. Intercept every playing video so only our chosen
+  // video's routed audio is audible; restore their gain when exiting.
+  function gateOtherPlayingVideos(active) {
+    if (!active) return;
+    for (const v of document.querySelectorAll("video")) {
+      if (v === state.video || v.paused || v.ended) continue;
+      let g = videoGraphs.get(v);
+      if (!g) {
+        try { g = ensureVideoGraph(v); } catch (_) { g = null; }
+      }
+      if (g) state.extraGraphs.add(g);
+    }
+    for (const g of state.extraGraphs) {
+      if (g.video === state.video) continue;
+      try { g.originalGain.gain.value = 0; } catch (_) { /* ignore */ }
     }
   }
 
@@ -429,6 +450,10 @@
 
   function endInline() {
     clearInlineTimers();
+    for (const g of state.extraGraphs) {
+      try { g.originalGain.gain.value = 1; } catch (_) { /* ignore */ }
+    }
+    state.extraGraphs.clear();
     if (state.vocalGain) {
       try { state.vocalGain.gain.value = 0; } catch (_) { /* ignore */ }
     }
