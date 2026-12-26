@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.5.1 — 2026-12-27
+
+- Fix feed edge case found in real testing: swiping to a live / non-video feed
+  card (no aweme id) while in vocal mode now exits inline mode and restores the
+  original audio instead of leaving the panel/voice active. Extension 1.6.1.
+
 ## v1.5.0 — 2026-12-27
 
 - Inline playback now uses **Web Audio routing** instead of toggling

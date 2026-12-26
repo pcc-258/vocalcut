@@ -384,9 +384,14 @@
   function idTick() {
     if (state.phase !== "vocals" && state.phase !== "original") return;
     const cur = currentVideoId();
-    if (cur && state.expectedId && cur !== state.expectedId) {
+    if (state.expectedId && cur !== state.expectedId) {
       endInline();
-      showToast("已切换到另一条视频，恢复原声。再点「♪ 纯人声」可处理这条。", 5800);
+      showToast(
+        cur
+          ? "已切换到另一条视频，恢复原声。再点「♪ 纯人声」可处理这条。"
+          : "已切换到直播或非视频内容，已退出人声模式并恢复原声。",
+        5800,
+      );
       return;
     }
     const v = findActiveVideo();
