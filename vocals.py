@@ -613,14 +613,102 @@ def _repeat_channels(data: Any) -> Any:
 
 
 def download_douyin(target: str, on_progress: ProgressFn = _noop_progress) -> dict[str, Any]:
-    """用 dydl 解析并下载无水印抖音视频（分享页解析，无需登录）。"""
+    """用 dydl 解析并下载无水印抖音视频（分享页解析，无需登录）。
+
+    dydl_fast 会把并行 Range 下载的真实字节数写入 progress file；这里在子进程
+    运行期间轮询它，所以几 MB/s 或几百 KB/s 的下载都会在 UI 里实时跳动，不会
+    一直卡在 2%。
+    """
     DOWNLOADS.mkdir(parents=True, exist_ok=True)
     on_progress(2, "解析并下载抖音视频…")
     cmd = [sys.executable, str(DYDL_FAST), "-o", str(DOWNLOADS), "--json", target]
+    progress_file = DOWNLOADS / f".dl-progress-{os.getpid()}-{threading.get_ident()}.txt"
+    env = os.environ.copy()
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
+    env["PATH"] = str(TOOLS / "ffmpeg" / "bin") + os.pathsep + env.get("PATH", "")
+    env["VOCALCUT_DL_PROGRESS"] = str(progress_file)
     try:
-        r = _run(cmd, timeout=900)
-    except subprocess.TimeoutExpired as exc:
-        raise PipelineError("抖音视频下载超时（15 分钟）。请稍后重试或检查网络。") from exc
+        proc = subprocess.Popen(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, encoding="utf-8", errors="replace", bufsize=1, env=env,
+        )
+    except OSError as exc:
+        raise PipelineError(f"无法启动抖音下载器：{exc}") from exc
+
+    out_chunks: list[str] = []
+    err_chunks: list[str] = []
+
+    def _pump(stream, sink: list[str]) -> None:
+        try:
+            for line in stream:
+                sink.append(line)
+        except Exception:
+            pass
+        finally:
+            try:
+                stream.close()
+            except Exception:
+                pass
+
+    t_out = threading.Thread(target=_pump, args=(proc.stdout, out_chunks), daemon=True)
+    t_err = threading.Thread(target=_pump, args=(proc.stderr, err_chunks), daemon=True)
+    t_out.start()
+    t_err.start()
+    t0 = time.time()
+    last_pct = -1
+    last_msg_t = 0.0
+    timed_out = False
+    rc = -1
+    try:
+        while proc.poll() is None:
+            if time.time() - t0 > 900:
+                timed_out = True
+                proc.kill()
+                break
+            if progress_file.exists():
+                try:
+                    parts = progress_file.read_text(encoding="utf-8").split()
+                    got, total = int(parts[0]), int(parts[1])
+                    if total > 0 and got >= 0:
+                        ratio = min(1.0, got / total)
+                        pct = 2 + int(6 * ratio)
+                        now = time.time()
+                        if pct != last_pct or (now - last_msg_t) >= 0.5:
+                            last_pct = pct
+                            last_msg_t = now
+                            on_progress(
+                                pct,
+                                f"解析并下载抖音视频… {got / 1048576:.1f}/{total / 1048576:.1f} MB"
+                                f"（{int(ratio * 100)}%）",
+                            )
+                except (OSError, ValueError, IndexError):
+                    pass
+            time.sleep(0.2)
+        if timed_out:
+            try:
+                proc.wait(timeout=5)
+            except Exception:
+                pass
+            raise PipelineError("抖音视频下载超时（15 分钟）。请稍后重试或检查网络。")
+        rc = proc.wait()
+        t_out.join(timeout=2)
+        t_err.join(timeout=2)
+        out_text = "".join(out_chunks)
+        err_text = "".join(err_chunks)
+    finally:
+        if proc.poll() is None:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+        for leftover in (progress_file, Path(str(progress_file) + ".tmp")):
+            try:
+                leftover.unlink()
+            except OSError:
+                pass
+
+    r = subprocess.CompletedProcess(cmd, rc, out_text, err_text)
     if r.returncode != 0:
         err = _tail(r.stderr) or _tail(r.stdout)
         raise PipelineError(
