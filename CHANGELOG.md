@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.5.0 — 2026-12-27
+
+- Inline playback now uses **Web Audio routing** instead of toggling
+  `video.muted`: the original `<video>` keeps Douyin's own mute state, while
+  gain nodes switch between original audio and the separated vocal WAV.
+  This fixes mute state leaking to the next feed video. Extension version 1.6.0.
+- Local media responses now include CORS headers so the cross-origin vocal WAV
+  can be routed through `createMediaElementSource` with `crossOrigin=anonymous`.
+
 ## v1.4.0 — 2026-12-25
 
 - **GPU backend switched to ROCm only**: default is now `gpu_rocm_fast`

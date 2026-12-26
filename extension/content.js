@@ -15,7 +15,10 @@
     job: null,
     audio: null,
     video: null,
-    savedMuted: false,
+    audioCtx: null,
+    graph: null,
+    vocalGain: null,
+    vocalSource: null,
     handlers: [],
     pollTimer: null,
     syncTimer: null,
@@ -224,14 +227,70 @@
     state.idTimer = null;
   }
 
-  // ---------- audio sync (keep Douyin's own video/controller) ----------
+  // ---------- audio sync (Web Audio routing; never writes video.muted) ----------
+  // The original <video> is routed through a shared Web Audio graph. Vocal
+  // mode zeroes the original gain and plays the separated vocal WAV through a
+  // second Web Audio node. Thus we do not mute the video element, so Douyin's
+  // own mute state is not changed or carried over to the next feed video.
+  const videoGraphs = new WeakMap();
+
+  function ensureAudioContext() {
+    if (!state.audioCtx) {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) throw new Error("浏览器不支持 Web Audio");
+      state.audioCtx = new Ctx();
+    }
+    if (state.audioCtx.state === "suspended") state.audioCtx.resume().catch(() => {});
+    return state.audioCtx;
+  }
+
+  function ensureVideoGraph(video) {
+    let graph = videoGraphs.get(video);
+    if (graph) return graph;
+    const ctx = ensureAudioContext();
+    let source;
+    try { source = ctx.createMediaElementSource(video); } catch (_) { return null; }
+    const originalGain = ctx.createGain();
+    originalGain.gain.value = 1;
+    source.connect(originalGain);
+    originalGain.connect(ctx.destination);
+    graph = { video, source, originalGain };
+    videoGraphs.set(video, graph);
+    return graph;
+  }
+
+  function applyAudioGains() {
+    const active = state.phase === "vocals" || state.phase === "original";
+    const vocalsOn = active && state.mode === "vocals";
+    if (state.graph) {
+      try { state.graph.originalGain.gain.value = vocalsOn ? 0 : 1; } catch (_) { /* ignore */ }
+    }
+    if (state.vocalGain) {
+      // Respect a mute the user clicked in Douyin's own player; we never set it.
+      const audible = vocalsOn && !!state.video && !state.video.muted;
+      try { state.vocalGain.gain.value = audible ? 1 : 0; } catch (_) { /* ignore */ }
+    }
+    const panel = document.getElementById(PANEL_ID);
+    if (panel) {
+      const dbg = active ? {
+        mode: state.mode,
+        ctx: state.audioCtx ? state.audioCtx.state : "",
+        muted: state.video ? !!state.video.muted : null,
+        orig: state.graph ? Number(state.graph.originalGain.gain.value) : null,
+        vocal: state.vocalGain ? Number(state.vocalGain.gain.value) : null,
+      } : null;
+      try { panel.dataset.audio = dbg ? JSON.stringify(dbg) : ""; } catch (_) { /* ignore */ }
+    }
+  }
+
   function unbindVideo() {
+    if (state.graph) {
+      try { state.graph.originalGain.gain.value = 1; } catch (_) { /* ignore */ }
+      state.graph = null;
+    }
     if (state.video) {
       for (const [type, fn] of state.handlers) {
         try { state.video.removeEventListener(type, fn); } catch (_) { /* ignore */ }
-      }
-      if (state.savedMuted !== null) {
-        try { state.video.muted = state.savedMuted; } catch (_) { /* ignore */ }
       }
     }
     state.handlers = [];
@@ -264,6 +323,7 @@
       if (state.mode === "vocals" && state.audio) {
         state.blocked = false;
         alignAudio();
+        applyAudioGains();
         const p = state.audio.play();
         if (p && p.catch) p.catch(onAudioRejected);
       }
@@ -272,21 +332,33 @@
     add("seeking", alignAudio);
     add("seeked", alignAudio);
     add("ratechange", () => { if (state.audio) state.audio.playbackRate = video.playbackRate || 1; });
-    add("volumechange", () => { if (state.mode === "vocals" && state.audio) state.audio.volume = video.volume; });
+    add("volumechange", () => {
+      if (state.mode === "vocals" && state.audio) state.audio.volume = video.volume;
+      applyAudioGains();
+    });
     add("ended", () => { if (state.audio && !state.audio.paused) state.audio.pause(); });
   }
 
   function bindInstanceToVideo(video) {
     unbindVideo();
     state.video = video;
-    state.savedMuted = video.muted;
     attachVideoHandlers(video);
-    try { video.muted = true; } catch (_) { /* ignore */ }
+    let graph = null;
+    try { graph = ensureVideoGraph(video); } catch (_) { graph = null; }
+    if (!graph) {
+      state.video = null;
+      state.handlers = [];
+      showToast("无法接管这条视频的音频（浏览器不支持 Web Audio，或视频跨域受限）。已保持原声。", 6000);
+      return false;
+    }
+    state.graph = graph;
+    applyAudioGains();
     alignAudio();
     if (state.mode === "vocals" && !video.paused && state.audio) {
       const p = state.audio.play();
       if (p && p.catch) p.catch(onAudioRejected);
     }
+    return true;
   }
 
   function syncTick() {
@@ -306,6 +378,7 @@
         if (p && p.catch) p.catch(onAudioRejected);
       }
     }
+    applyAudioGains();
   }
 
   function idTick() {
@@ -319,8 +392,11 @@
     const v = findActiveVideo();
     if (v && v !== state.video && state.audio) {
       // The same video was re-rendered by Douyin's SPA: rebind and keep the mode.
-      bindInstanceToVideo(v);
-      updateActivePanel();
+      if (bindInstanceToVideo(v)) {
+        updateActivePanel();
+      } else {
+        endInline();
+      }
     } else if (state.video && !state.video.isConnected) {
       endInline();
       showToast("视频播放器已重新加载，已退出人声模式。", 4800);
@@ -334,21 +410,23 @@
     if (mode === "original") {
       state.mode = "original";
       state.audio.pause();
-      try { state.video.muted = state.savedMuted; } catch (_) { /* ignore */ }
     } else {
       state.mode = "vocals";
-      try { state.video.muted = true; } catch (_) { /* ignore */ }
       alignAudio();
       if (!state.video.paused) {
         const p = state.audio.play();
         if (p && p.catch) p.catch(onAudioRejected);
       }
     }
+    applyAudioGains();
     updateActivePanel();
   }
 
   function endInline() {
     clearInlineTimers();
+    if (state.vocalGain) {
+      try { state.vocalGain.gain.value = 0; } catch (_) { /* ignore */ }
+    }
     if (state.audio) {
       try { state.audio.pause(); } catch (_) { /* ignore */ }
       try {
@@ -356,8 +434,15 @@
         state.audio.load();
       } catch (_) { /* ignore */ }
     }
+    try { if (state.vocalSource) state.vocalSource.disconnect(); } catch (_) { /* ignore */ }
+    try { if (state.vocalGain) state.vocalGain.disconnect(); } catch (_) { /* ignore */ }
+    if (state.graph) {
+      try { state.graph.originalGain.gain.value = 1; } catch (_) { /* ignore */ }
+    }
     unbindVideo();
     state.audio = null;
+    state.vocalGain = null;
+    state.vocalSource = null;
     state.phase = "idle";
     state.mode = "vocals";
     state.jobId = null;
@@ -375,18 +460,46 @@
       showToast("找不到正在播放的视频，无法切换人声版。结果已保存在助手成品目录。", 6000);
       return;
     }
-    const audio = new Audio(HELPER + "api/jobs/" + encodeURIComponent(jobId) + "/audio");
-    audio.preload = "auto";
+    let audio;
+    let source;
+    let gain;
+    try {
+      const ctx = ensureAudioContext();
+      audio = new Audio();
+      audio.crossOrigin = "anonymous";
+      audio.preload = "auto";
+      audio.src = HELPER + "api/jobs/" + encodeURIComponent(jobId) + "/audio";
+      source = ctx.createMediaElementSource(audio);
+      gain = ctx.createGain();
+      gain.gain.value = 0;
+      source.connect(gain);
+      gain.connect(ctx.destination);
+    } catch (err) {
+      endInline();
+      showToast("无法建立人声音轨（浏览器不支持 Web Audio，或当前页面音频路由受限）。请刷新页面后再试。", 6500);
+      return;
+    }
     audio.volume = video.volume;
     audio.playbackRate = video.playbackRate || 1;
     audio.addEventListener("error", () => {
       if (state.audio === audio) showToast("人声音轨加载失败：可点「原声版」恢复，或稍后重试。", 6000);
     });
     state.audio = audio;
+    state.vocalSource = source;
+    state.vocalGain = gain;
     state.mode = "vocals";
     state.phase = "vocals";
     state.blocked = false;
-    bindInstanceToVideo(video);
+    // User explicitly asked for vocal audio: if Douyin was muted, turn sound
+    // ON once. We never set muted=true, so this one-way change cannot make the
+    // next feed video silent the way the old implementation did.
+    if (video.muted) {
+      try { video.muted = false; } catch (_) { /* ignore */ }
+    }
+    if (!bindInstanceToVideo(video)) {
+      endInline();
+      return;
+    }
     const kick = () => {
       if (state.audio !== audio) return;
       alignAudio();
