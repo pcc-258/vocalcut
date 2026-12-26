@@ -63,6 +63,7 @@ SUPPORTED_EXTS = VIDEO_EXTS | AUDIO_EXTS
 ProgressFn = Callable[[int, str], None]
 _SEPARATORS: dict[str, Any] = {}
 _SEP_LOCK = threading.Lock()
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # hide ffmpeg/dydl/worker consoles
 
 
 class PipelineError(RuntimeError):
@@ -98,6 +99,7 @@ def _run(cmd: list[Any], timeout: Optional[float] = None) -> subprocess.Complete
         errors="replace",
         timeout=timeout,
         env=env,
+        creationflags=_NO_WINDOW,
     )
 
 
@@ -354,6 +356,7 @@ def _separate_rocm(input_wav: Path, out_dir: Path, demucs_model: str,
             proc = subprocess.Popen(
                 cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 text=True, encoding="utf-8", errors="replace", bufsize=1, env=env,
+                creationflags=_NO_WINDOW,
             )
         except OSError as exc:
             raise PipelineError(f"无法启动 ROCm 分离器：{exc}") from exc
@@ -632,6 +635,7 @@ def download_douyin(target: str, on_progress: ProgressFn = _noop_progress) -> di
         proc = subprocess.Popen(
             cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True, encoding="utf-8", errors="replace", bufsize=1, env=env,
+            creationflags=_NO_WINDOW,
         )
     except OSError as exc:
         raise PipelineError(f"无法启动抖音下载器：{exc}") from exc
@@ -873,7 +877,7 @@ def _play_files(results: list[dict[str, Any]]) -> None:
     cmd.extend(targets)
     print("即将用 mpv 播放（按 A 键切换 AI 人声 / 原始音轨；Q 退出）…")
     try:
-        subprocess.run(cmd)
+        subprocess.run(cmd, creationflags=_NO_WINDOW)
     except KeyboardInterrupt:
         pass
 
